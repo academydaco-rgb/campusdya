@@ -5,6 +5,29 @@ import ImageUpload from "@/components/ImageUpload";
 
 interface ImportResultT { creados: number; actualizados: number; inscripciones: number; errores: string[]; }
 
+type ImpRow = { name: string; email: string };
+function parseLines(text: string): ImpRow[] {
+  return text.split("\n").map((l) => l.trim()).filter(Boolean)
+    .map((l) => { const [n, e] = l.split(/[,;\t]/).map((x) => (x || "").trim()); return { name: n, email: (e || "").toLowerCase() }; })
+    .filter((u) => u.name && u.email.includes("@"));
+}
+function dedupe(rows: ImpRow[]): ImpRow[] {
+  const seen = new Set<string>(); const out: ImpRow[] = [];
+  for (const u of rows) { const k = (u.email || "").toLowerCase(); if (k.includes("@") && u.name && !seen.has(k)) { seen.add(k); out.push({ name: u.name, email: k }); } }
+  return out;
+}
+function loadXLSX(): Promise<any> {
+  return new Promise((resolve, reject) => {
+    const w = window as any;
+    if (w.XLSX) return resolve(w.XLSX);
+    const sc = document.createElement("script");
+    sc.src = "https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js";
+    sc.onload = () => resolve(w.XLSX);
+    sc.onerror = () => reject(new Error("No se pudo cargar el lector de Excel"));
+    document.head.appendChild(sc);
+  });
+}
+
 export default function AdminUsers() {
   const [users, setUsers] = useState<UserT[]>([]);
   const [q, setQ] = useState("");
@@ -17,6 +40,10 @@ export default function AdminUsers() {
   const [enrollAll, setEnrollAll] = useState(false);
   const [selDip, setSelDip] = useState<Set<string>>(new Set());
   const [csv, setCsv] = useState("");
+  const [fileRows, setFileRows] = useState<ImpRow[]>([]);
+  const [fileName, setFileName] = useState("");
+  const [importing, setImporting] = useState(false);
+  const [progress, setProgress] = useState(0);
   const [result, setResult] = useState<ImportResultT | null>(null);
   const [msg, setMsg] = useState("");
   const [videoUrl, setVideoUrl] = useState("");
@@ -50,15 +77,47 @@ export default function AdminUsers() {
     } catch (err) { setMsg(err instanceof Error ? err.message : "Error"); }
   }
 
+  async function onFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const f = e.target.files?.[0]; if (!f) return;
+    setResult(null); setFileName(f.name);
+    try {
+      let rows: ImpRow[] = [];
+      if (/\.csv$/i.test(f.name)) {
+        rows = parseLines(await f.text());
+      } else {
+        const XLSX = await loadXLSX();
+        const wb = XLSX.read(await f.arrayBuffer(), { type: "array" });
+        const ws = wb.Sheets[wb.SheetNames[0]];
+        const data: any[][] = XLSX.utils.sheet_to_json(ws, { header: 1, blankrows: false });
+        rows = data.map((r) => ({ name: String(r?.[0] ?? "").trim(), email: String(r?.[1] ?? "").trim().toLowerCase() }));
+      }
+      const clean = dedupe(rows);
+      setFileRows(clean);
+      setMsg(clean.length ? `${clean.length} usuarios válidos detectados en ${f.name}` : "No se detectaron usuarios válidos (revisa columnas nombre y correo).");
+    } catch (err) { setMsg(err instanceof Error ? err.message : "Error leyendo el archivo"); setFileRows([]); setFileName(""); }
+    e.target.value = "";
+  }
+
   async function importar() {
-    const rows = csv.split("\n").map((l) => l.trim()).filter(Boolean);
-    const parsed = rows
-      .filter((l) => !/correo|email/i.test(l) || l.includes("@"))
-      .map((l) => { const [n, e] = l.split(/[,;\t]/).map((x) => (x || "").trim()); return { name: n, email: e }; })
-      .filter((u) => u.email && u.email.includes("@"));
-    if (parsed.length === 0) { setMsg("No se detectaron filas válidas (usa: nombre,correo)"); return; }
-    const r = await api.post<ImportResultT>("/api/admin/users/import", { users: parsed, enroll_all: enrollAll, diploma_ids: enrollAll ? [] : Array.from(selDip) });
-    setResult(r); setCsv(""); await load();
+    const rows = fileRows.length ? fileRows : dedupe(parseLines(csv));
+    if (rows.length === 0) { setMsg("No hay usuarios válidos. Sube el Excel o pega: nombre,correo"); return; }
+    setImporting(true); setProgress(0); setMsg("");
+    const agg: ImportResultT = { creados: 0, actualizados: 0, inscripciones: 0, errores: [] };
+    const CHUNK = 40;
+    try {
+      for (let i = 0; i < rows.length; i += CHUNK) {
+        const batch = rows.slice(i, i + CHUNK);
+        const r = await api.post<ImportResultT>("/api/admin/users/import", { users: batch, enroll_all: enrollAll, diploma_ids: enrollAll ? [] : Array.from(selDip) });
+        agg.creados += r.creados; agg.actualizados += r.actualizados; agg.inscripciones += r.inscripciones;
+        if (r.errores?.length) agg.errores.push(...r.errores);
+        setProgress(Math.min(100, Math.round(((i + batch.length) / rows.length) * 100)));
+        setResult({ creados: agg.creados, actualizados: agg.actualizados, inscripciones: agg.inscripciones, errores: [...agg.errores] });
+      }
+      setMsg(`Importación terminada: ${agg.creados} creados, ${agg.actualizados} ya existían, ${agg.errores.length} errores.`);
+      setCsv(""); setFileRows([]); setFileName("");
+    } catch (err) {
+      setMsg(`Se detuvo en ${progress}%: ${err instanceof Error ? err.message : "error"}. Vuelve a importar el MISMO archivo: no duplica ni reenvía a los ya creados.`);
+    } finally { setImporting(false); await load(); }
   }
 
   return (
@@ -106,16 +165,28 @@ export default function AdminUsers() {
       </div>
       {cred && <div className="card" style={{ padding: 14, borderColor: "var(--line-2)", fontSize: 13.5 }}>{cred}</div>}
 
-      <div className="card" style={{ padding: 18 }}>
-        <label className="label">Importar masivamente (migración) — una línea por usuario: <b>nombre,correo</b></label>
-        <div className="muted" style={{ fontSize: 12.5, marginTop: -4, marginBottom: 2 }}>Se inscribirán en los diplomados seleccionados arriba (Todos o los que marques) y recibirán sus credenciales por correo.</div>
-        <textarea className="input" rows={5} value={csv} onChange={(e) => setCsv(e.target.value)} placeholder={"Juan Pérez,juan@gmail.com\nMaría López,maria@gmail.com"} />
-        <div style={{ marginTop: 10, display: "flex", gap: 12, alignItems: "center" }}>
-          <button className="btn btn-primary" onClick={importar} type="button">Importar</button>
-          {result && <span className="muted" style={{ fontSize: 13 }}>Creados: {result.creados} · Actualizados: {result.actualizados} · Errores: {result.errores.length}</span>}
+      <div className="card" style={{ padding: 18, display: "grid", gap: 10 }}>
+        <label className="label" style={{ margin: 0 }}>Importar usuarios masivamente (Excel) — columnas: <b>nombre</b> y <b>correo</b></label>
+        <div className="muted" style={{ fontSize: 12.5 }}>Sube el .xlsx (o .csv). Se genera una contraseña aleatoria por usuario y se le envían las credenciales por correo. Si marcaste diplomados arriba, también quedan inscritos. Procesa por lotes; si se corta, vuelve a subir el MISMO archivo: no duplica ni reenvía a los ya creados.</div>
+        <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+          <input type="file" accept=".xlsx,.xls,.csv" onChange={onFile} disabled={importing} />
+          {fileName && <span className="muted" style={{ fontSize: 13 }}>{fileName} · {fileRows.length} usuarios</span>}
         </div>
+        <details>
+          <summary className="muted" style={{ fontSize: 12.5, cursor: "pointer" }}>…o pegar manualmente (nombre,correo por línea)</summary>
+          <textarea className="input" rows={4} value={csv} onChange={(e) => setCsv(e.target.value)} placeholder={"Juan Pérez,juan@gmail.com\nMaría López,maria@gmail.com"} style={{ marginTop: 8 }} />
+        </details>
+        <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+          <button className="btn btn-primary" onClick={importar} type="button" disabled={importing}>{importing ? `Importando… ${progress}%` : "Importar y notificar"}</button>
+          {result && <span className="muted" style={{ fontSize: 13 }}>Creados: {result.creados} · Ya existían: {result.actualizados} · Errores: {result.errores.length}</span>}
+        </div>
+        {importing && (
+          <div style={{ height: 8, borderRadius: 6, background: "rgba(255,255,255,.08)", overflow: "hidden" }}>
+            <div style={{ height: "100%", width: `${progress}%`, background: "linear-gradient(90deg,#00ffff,#4f7cff)", transition: "width .3s" }} />
+          </div>
+        )}
         {result && result.errores.length > 0 && (
-          <div style={{ marginTop: 8, fontSize: 12, color: "#fca5a5" }}>{result.errores.slice(0, 5).join(" · ")}</div>
+          <div style={{ marginTop: 4, fontSize: 12, color: "#fca5a5" }}>{result.errores.slice(0, 8).join(" · ")}{result.errores.length > 8 ? ` …(+${result.errores.length - 8} más)` : ""}</div>
         )}
       </div>
 
