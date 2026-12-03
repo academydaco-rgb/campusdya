@@ -70,7 +70,15 @@ async def upload_transcripts(diploma_id: str, file: UploadFile = File(...),
     try:
         result = await transcripts.ingest(dip.slug, lessons, text)
     except Exception as e:
-        raise HTTPException(status_code=502, detail=f"Error procesando la transcripción: {type(e).__name__}")
+        _m = str(e)
+        _low = _m.lower()
+        if "api key" in _low or "api_key_invalid" in _low or "permission" in _low or " 403" in _m or "403:" in _m:
+            _detail = "La clave de Gemini del servidor es inválida o no tiene permisos. Revisa GEMINI_API_KEY."
+        elif " 429" in _m or "429:" in _m or "quota" in _low or "resource_exhausted" in _low or "cuota" in _low:
+            _detail = "Se agotó la cuota de la API de Gemini (429). Espera unos minutos o revisa el límite/facturación de la clave."
+        else:
+            _detail = f"Error procesando la transcripción: {_m[:220]}"
+        raise HTTPException(status_code=502, detail=_detail)
 
     if not result.get("ok"):
         raise HTTPException(status_code=422, detail=result.get("error", "No se pudo emparejar ninguna lección."))

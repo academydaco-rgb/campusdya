@@ -6,6 +6,7 @@ diplomado (por el título), genera embeddings y guarda el índice en un volumen
 persistente. Ignora números sueltos del texto porque el emparejamiento es
 contra los títulos reales de las lecciones.
 """
+import asyncio
 import io
 import json
 import re
@@ -125,10 +126,10 @@ async def _embed(client: httpx.AsyncClient, texts: list[str]) -> list[list[float
                 out += [e["values"] for e in r.json()["embeddings"]]
                 break
             if r.status_code in (429, 500, 503):
-                time.sleep(2 * (attempt + 1)); continue
-            raise RuntimeError(f"embeddings {r.status_code}: {r.text[:160]}")
+                await asyncio.sleep(min(2 ** attempt, 30)); continue
+            raise RuntimeError(f"embeddings {r.status_code}: {r.text[:200]}")
         else:
-            raise RuntimeError("embeddings: fallo tras reintentos")
+            raise RuntimeError(f"embeddings: cuota/limite agotado (ultimo {r.status_code}: {r.text[:160]})")
     return out
 
 
