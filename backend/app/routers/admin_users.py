@@ -140,10 +140,9 @@ async def import_users(data: ImportRequest, db: AsyncSession = Depends(get_db), 
         except Exception as e:  # noqa: BLE001
             errores.append(f"{row.email}: {str(e)[:120]}")
     await db.commit()
-    for (em, nm, pw) in _to_mail:
-        await send_credentials(em, nm, pw)
-    if _to_mail and not mail_enabled():
-        errores.append("Correo no configurado: no se enviaron credenciales por email (configura SMTP en el servidor).")
+    # Importacion masiva: NO se envian correos. El admin define la clave en el Excel
+    # y la comparte; el usuario la cambia en Mi Perfil. El correo de credenciales
+    # solo se usa en la creacion manual (endpoint POST /users).
     return ImportResult(creados=creados, actualizados=actualizados, inscripciones=inscripciones, errores=errores)
 
 

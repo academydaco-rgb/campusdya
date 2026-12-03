@@ -5,15 +5,15 @@ import ImageUpload from "@/components/ImageUpload";
 
 interface ImportResultT { creados: number; actualizados: number; inscripciones: number; errores: string[]; }
 
-type ImpRow = { name: string; email: string };
+type ImpRow = { name: string; email: string; password: string };
 function parseLines(text: string): ImpRow[] {
   return text.split("\n").map((l) => l.trim()).filter(Boolean)
-    .map((l) => { const [n, e] = l.split(/[,;\t]/).map((x) => (x || "").trim()); return { name: n, email: (e || "").toLowerCase() }; })
+    .map((l) => { const [n, e, p] = l.split(/[,;\t]/).map((x) => (x || "").trim()); return { name: n, email: (e || "").toLowerCase(), password: (p || "") }; })
     .filter((u) => u.name && u.email.includes("@"));
 }
 function dedupe(rows: ImpRow[]): ImpRow[] {
   const seen = new Set<string>(); const out: ImpRow[] = [];
-  for (const u of rows) { const k = (u.email || "").toLowerCase(); if (k.includes("@") && u.name && !seen.has(k)) { seen.add(k); out.push({ name: u.name, email: k }); } }
+  for (const u of rows) { const k = (u.email || "").toLowerCase(); if (k.includes("@") && u.name && !seen.has(k)) { seen.add(k); out.push({ name: u.name, email: k, password: u.password || "" }); } }
   return out;
 }
 function loadXLSX(): Promise<any> {
@@ -89,7 +89,7 @@ export default function AdminUsers() {
         const wb = XLSX.read(await f.arrayBuffer(), { type: "array" });
         const ws = wb.Sheets[wb.SheetNames[0]];
         const data: any[][] = XLSX.utils.sheet_to_json(ws, { header: 1, blankrows: false });
-        rows = data.map((r) => ({ name: String(r?.[0] ?? "").trim(), email: String(r?.[1] ?? "").trim().toLowerCase() }));
+        rows = data.map((r) => ({ name: String(r?.[0] ?? "").trim(), email: String(r?.[1] ?? "").trim().toLowerCase(), password: String(r?.[2] ?? "").trim() }));
       }
       const clean = dedupe(rows);
       setFileRows(clean);
@@ -100,7 +100,9 @@ export default function AdminUsers() {
 
   async function importar() {
     const rows = fileRows.length ? fileRows : dedupe(parseLines(csv));
-    if (rows.length === 0) { setMsg("No hay usuarios válidos. Sube el Excel o pega: nombre,correo"); return; }
+    if (rows.length === 0) { setMsg("No hay usuarios válidos. Sube el Excel con nombre, correo y clave."); return; }
+    const sinClave = rows.filter((u) => !u.password || !u.password.trim()).length;
+    if (sinClave > 0) { setMsg(`Hay ${sinClave} fila(s) sin clave. Como el masivo no envía correo, llena la columna 'clave' con la misma contraseña para todos.`); return; }
     setImporting(true); setProgress(0); setMsg("");
     const agg: ImportResultT = { creados: 0, actualizados: 0, inscripciones: 0, errores: [] };
     const CHUNK = 40;
@@ -166,18 +168,18 @@ export default function AdminUsers() {
       {cred && <div className="card" style={{ padding: 14, borderColor: "var(--line-2)", fontSize: 13.5 }}>{cred}</div>}
 
       <div className="card" style={{ padding: 18, display: "grid", gap: 10 }}>
-        <label className="label" style={{ margin: 0 }}>Importar usuarios masivamente (Excel) — columnas: <b>nombre</b> y <b>correo</b></label>
-        <div className="muted" style={{ fontSize: 12.5 }}>Sube el .xlsx (o .csv). Se genera una contraseña aleatoria por usuario y se le envían las credenciales por correo. Si marcaste diplomados arriba, también quedan inscritos. Procesa por lotes; si se corta, vuelve a subir el MISMO archivo: no duplica ni reenvía a los ya creados.</div>
+        <label className="label" style={{ margin: 0 }}>Importar usuarios masivamente (Excel) — columnas: <b>nombre</b>, <b>correo</b> y <b>clave</b></label>
+        <div className="muted" style={{ fontSize: 12.5 }}>Sube el .xlsx (o .csv) con columnas <b>nombre</b>, <b>correo</b> y <b>clave</b>. Pon la MISMA clave para todos; el usuario la cambia luego en Mi Perfil. La importación masiva <b>no envía correos</b> (el correo con credenciales solo se manda en la creación manual de arriba). Si marcaste diplomados, también quedan inscritos. Procesa por lotes; si se corta, vuelve a subir el MISMO archivo: no duplica.</div>
         <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
           <input type="file" accept=".xlsx,.xls,.csv" onChange={onFile} disabled={importing} />
           {fileName && <span className="muted" style={{ fontSize: 13 }}>{fileName} · {fileRows.length} usuarios</span>}
         </div>
         <details>
-          <summary className="muted" style={{ fontSize: 12.5, cursor: "pointer" }}>…o pegar manualmente (nombre,correo por línea)</summary>
-          <textarea className="input" rows={4} value={csv} onChange={(e) => setCsv(e.target.value)} placeholder={"Juan Pérez,juan@gmail.com\nMaría López,maria@gmail.com"} style={{ marginTop: 8 }} />
+          <summary className="muted" style={{ fontSize: 12.5, cursor: "pointer" }}>…o pegar manualmente (nombre,correo,clave por línea)</summary>
+          <textarea className="input" rows={4} value={csv} onChange={(e) => setCsv(e.target.value)} placeholder={"Juan Pérez,juan@gmail.com,Claves123\nMaría López,maria@gmail.com,Claves123"} style={{ marginTop: 8 }} />
         </details>
         <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
-          <button className="btn btn-primary" onClick={importar} type="button" disabled={importing}>{importing ? `Importando… ${progress}%` : "Importar y notificar"}</button>
+          <button className="btn btn-primary" onClick={importar} type="button" disabled={importing}>{importing ? `Importando… ${progress}%` : "Importar usuarios"}</button>
           {result && <span className="muted" style={{ fontSize: 13 }}>Creados: {result.creados} · Ya existían: {result.actualizados} · Errores: {result.errores.length}</span>}
         </div>
         {importing && (
