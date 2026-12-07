@@ -70,6 +70,8 @@ async def update_diploma(diploma_id: uuid.UUID, data: DiplomaUpdate, db: AsyncSe
     for k, v in data.model_dump(exclude_unset=True).items():
         if k == "has_routes":
             v = bool(v)
+        if k == "buttons":
+            v = [b for b in (v or []) if (b.get("label") or "").strip() and (b.get("url") or "").strip()][:4] or None
         setattr(obj, k, v)
     await db.commit(); await db.refresh(obj)
     return obj

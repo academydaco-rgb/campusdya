@@ -90,6 +90,17 @@ export default function DiplomaPage() {
         </div>
       </section>
 
+      {d.buttons && d.buttons.filter((b) => b.label && b.url).length > 0 && (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 12, marginBottom: 4 }}>
+          {d.buttons.filter((b) => b.label && b.url).map((b, i) => (
+            <a key={i} href={b.url} target="_blank" rel="noopener noreferrer"
+              style={{ flex: "1 1 200px", minWidth: 0, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8, minHeight: 54, padding: "0 22px", borderRadius: 14, background: "linear-gradient(120deg,#8b5cf6,#7c3aed)", color: "#fff", fontWeight: 800, fontSize: 15, textAlign: "center", textDecoration: "none", border: "1px solid rgba(139,92,246,.6)", boxShadow: "0 8px 30px rgba(139,92,246,.35)" }}>
+              {b.label}
+            </a>
+          ))}
+        </div>
+      )}
+
       {/* ───── Barra de progreso ───── */}
       <div className="card nf-progress">
         <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>

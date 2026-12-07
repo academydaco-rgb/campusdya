@@ -138,6 +138,7 @@ export default function EditDiploma() {
       status: dip.status, order: dip.order, phase_id: dip.phase_id || null, teacher_id: dip.teacher_id || null, teacher2_id: dip.teacher2_id || null, contact_whatsapp: (dip.contact_whatsapp || "").trim() || null, badge_image_url: dip.badge_image_url || null,
       hero_image_url: dip.hero_image_url || null, intro_video_url: toEmbed(dip.intro_video_url) || null,
       has_routes: !!dip.has_routes, route_a_name: (dip.route_a_name || "").trim() || null, route_b_name: (dip.route_b_name || "").trim() || null,
+      buttons: (dip.buttons || []).filter((b) => (b.label || "").trim() && (b.url || "").trim()).slice(0, 4),
     });
     setMsg("Guardado ✓"); setTimeout(() => setMsg(""), 1500);
   }
@@ -153,6 +154,7 @@ export default function EditDiploma() {
         status: next.status, order: next.order, phase_id: next.phase_id || null, teacher_id: next.teacher_id || null, teacher2_id: next.teacher2_id || null, contact_whatsapp: (next.contact_whatsapp || "").trim() || null, badge_image_url: next.badge_image_url || null,
         hero_image_url: next.hero_image_url || null, intro_video_url: toEmbed(next.intro_video_url) || null,
         has_routes: !!next.has_routes, route_a_name: (next.route_a_name || "").trim() || null, route_b_name: (next.route_b_name || "").trim() || null,
+        buttons: (next.buttons || []).filter((b) => (b.label || "").trim() && (b.url || "").trim()).slice(0, 4),
       });
       setMsg("Imagen guardada ✓"); setTimeout(() => setMsg(""), 1500);
     } catch { setMsg("No se pudo guardar la imagen"); setTimeout(() => setMsg(""), 2500); }
@@ -240,6 +242,20 @@ export default function EditDiploma() {
               Guarda el diplomado y abajo, en cada módulo, elige si es <b>Común</b>, <b>Ruta A</b> o <b>Ruta B</b>. La bifurcación empieza en el primer módulo que marques como A o B; los módulos comunes que pongas después vuelven a unir las dos rutas.
             </div>
           </>)}
+        </div>
+        <div style={{ display: "grid", gap: 10, padding: 16, borderRadius: 14, border: "1px dashed var(--line-2)", background: "rgba(139,92,246,.06)" }}>
+          <div style={{ fontWeight: 800, color: "#fff", fontSize: 14 }}>Botones bajo la presentación (máx 4)</div>
+          <div className="muted" style={{ fontSize: 12.5, marginTop: -2 }}>Aparecen debajo del video de presentación. Nombre + enlace. Se muestran en color morado.</div>
+          {(dip.buttons || []).map((b, i) => (
+            <div key={i} style={{ display: "grid", gap: 8, gridTemplateColumns: "1fr 1.4fr auto", alignItems: "center" }}>
+              <input className="input" value={b.label || ""} placeholder="Nombre del botón" onChange={(e) => { const arr = [...(dip.buttons || [])]; arr[i] = { ...arr[i], label: e.target.value }; setDip({ ...dip, buttons: arr }); }} />
+              <input className="input" value={b.url || ""} placeholder="https://…" onChange={(e) => { const arr = [...(dip.buttons || [])]; arr[i] = { ...arr[i], url: e.target.value }; setDip({ ...dip, buttons: arr }); }} />
+              <button type="button" className="btn btn-ghost" style={{ padding: "7px 12px", fontSize: 12, color: "var(--danger)" }} onClick={() => setDip({ ...dip, buttons: (dip.buttons || []).filter((_, j) => j !== i) })}>Quitar</button>
+            </div>
+          ))}
+          {(dip.buttons || []).length < 4 && (
+            <button type="button" className="btn btn-ghost" style={{ fontSize: 13, justifySelf: "start" }} onClick={() => setDip({ ...dip, buttons: [...(dip.buttons || []), { label: "", url: "" }] })}>+ Agregar botón</button>
+          )}
         </div>
         <div>
           <label className="label">Insignia del diplomado</label>

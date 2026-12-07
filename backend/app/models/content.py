@@ -22,6 +22,7 @@ class Diploma(Base, TimestampMixin):
     badge_image_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     hero_image_url: Mapped[str | None] = mapped_column(String(500), nullable=True)   # portada panorámica (fondo cabecera estilo Netflix)
     intro_video_url: Mapped[str | None] = mapped_column(String(600), nullable=True)  # video de presentación (VideoPress)
+    buttons: Mapped[list | None] = mapped_column(JSONB, nullable=True)  # [{label,url}] máx 4 — botones bajo la presentación
     has_routes: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)   # bifurcación Ruta A / Ruta B
     route_a_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
     route_b_name: Mapped[str | None] = mapped_column(String(120), nullable=True)

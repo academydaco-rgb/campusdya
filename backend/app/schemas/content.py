@@ -3,6 +3,11 @@ from pydantic import BaseModel, ConfigDict
 
 
 # ───── Diplomado ─────
+class DiplomaButton(BaseModel):
+    label: str = ""
+    url: str = ""
+
+
 class DiplomaCreate(BaseModel):
     title: str
     slug: str | None = None
@@ -20,6 +25,7 @@ class DiplomaCreate(BaseModel):
     has_routes: bool | None = None
     route_a_name: str | None = None
     route_b_name: str | None = None
+    buttons: list[DiplomaButton] | None = None
 
 
 class DiplomaUpdate(BaseModel):
@@ -39,6 +45,7 @@ class DiplomaUpdate(BaseModel):
     has_routes: bool | None = None
     route_a_name: str | None = None
     route_b_name: str | None = None
+    buttons: list[DiplomaButton] | None = None
 
 
 class DiplomaOut(BaseModel):
@@ -60,6 +67,7 @@ class DiplomaOut(BaseModel):
     has_routes: bool | None = None
     route_a_name: str | None = None
     route_b_name: str | None = None
+    buttons: list[DiplomaButton] | None = None
 
 
 # ───── Módulo ─────

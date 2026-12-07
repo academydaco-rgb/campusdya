@@ -180,7 +180,7 @@ async def diploma_detail(slug: str, db: AsyncSession = Depends(get_db), user: Us
         "id": str(dip.id), "title": dip.title, "slug": dip.slug,
         "description": dip.description, "cover_url": dip.cover_url, "teacher": teacher, "teacher2": teacher2, "contact_whatsapp": dip.contact_whatsapp,
         "hero_image_url": dip.hero_image_url, "intro_video_url": dip.intro_video_url,
-        "badge_image_url": dip.badge_image_url,
+        "badge_image_url": dip.badge_image_url, "buttons": dip.buttons or [],
         "has_routes": bool(dip.has_routes), "chosen_route": chosen,
         "route_a_name": dip.route_a_name or "Ruta A", "route_b_name": dip.route_b_name or "Ruta B",
         "modules": out_mods, "total_lessons": total, "completed_lessons": completadas,
