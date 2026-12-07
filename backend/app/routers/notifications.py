@@ -19,7 +19,10 @@ async def _read_ids(db: AsyncSession, user_id) -> set:
 @router.get("/notifications")
 async def list_notifications(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
     notifs = (await db.execute(
-        select(Notification).where(Notification.status == "published").order_by(Notification.created_at.desc()).limit(30)
+        select(Notification).where(
+            Notification.status == "published",
+            (Notification.user_id.is_(None)) | (Notification.user_id == user.id),
+        ).order_by(Notification.created_at.desc()).limit(30)
     )).scalars().all()
     read_ids = await _read_ids(db, user.id)
     return [{
@@ -32,14 +35,20 @@ async def list_notifications(db: AsyncSession = Depends(get_db), user: User = De
 
 @router.get("/notifications/unread_count")
 async def unread_count(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
-    total = set((await db.execute(select(Notification.id).where(Notification.status == "published"))).scalars().all())
+    total = set((await db.execute(select(Notification.id).where(
+        Notification.status == "published",
+        (Notification.user_id.is_(None)) | (Notification.user_id == user.id),
+    ))).scalars().all())
     read_ids = await _read_ids(db, user.id)
     return {"count": len(total - read_ids)}
 
 
 @router.post("/notifications/mark_read")
 async def mark_read(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
-    total = set((await db.execute(select(Notification.id).where(Notification.status == "published"))).scalars().all())
+    total = set((await db.execute(select(Notification.id).where(
+        Notification.status == "published",
+        (Notification.user_id.is_(None)) | (Notification.user_id == user.id),
+    ))).scalars().all())
     read_ids = await _read_ids(db, user.id)
     for nid in (total - read_ids):
         db.add(NotificationRead(user_id=user.id, notification_id=nid))

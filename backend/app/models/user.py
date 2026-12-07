@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from sqlalchemy import String, Text, DateTime
+from sqlalchemy import String, Text, DateTime, Boolean
 from sqlalchemy.orm import Mapped, mapped_column, validates
 from app.core.database import Base
 from app.models.base_mixin import TimestampMixin, uuid_pk
@@ -25,3 +25,4 @@ class User(Base, TimestampMixin):
     profile_type: Mapped[str | None] = mapped_column(String(20), nullable=True)  # dropshipper|proveedor|bodega
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     bio: Mapped[str | None] = mapped_column(Text, nullable=True)
+    muted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)  # bloqueado para comentar/publicar en comunidad

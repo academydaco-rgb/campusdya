@@ -3,17 +3,19 @@ import { useEffect, useRef, useState } from "react";
 import { api, uploadImageUser } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import SectionHero from "@/components/SectionHero";
-import { MessagesSquare, MessageCircle, Image as ImageIcon, X, Pin, Trash2, Send } from "lucide-react";
+import { MessagesSquare, MessageCircle, Image as ImageIcon, X, Pin, Trash2, Send, Clock } from "lucide-react";
 
 type Author = { id: string | null; name: string; avatar_url?: string | null; role: string };
 type Post = {
   id: string; category: string; title?: string | null; body: string; image_url?: string | null;
   pinned: boolean; created_at: string; author: Author; likes: number; comments: number;
   reactions: Record<string, number>; reactions_total: number; my_reaction: string | null;
+  status?: string; pending?: boolean;
 };
 type Cmt = {
   id: string; body: string; created_at: string; author: Author; parent_id: string | null;
-  reactions: Record<string, number>; reactions_total: number; my_reaction: string | null; replies: Cmt[];
+  reactions: Record<string, number>; reactions_total: number; my_reaction: string | null;
+  pending?: boolean; replies: Cmt[];
 };
 type PubProfile = {
   id: string; name: string; avatar_url?: string | null; bio?: string | null;
@@ -21,7 +23,7 @@ type PubProfile = {
   badges?: { id: string; name: string; icon?: string | null; image_url?: string | null; diploma_title?: string | null }[];
 };
 
-const CATS = ["General", "Mis ventas", "Preguntas", "Recursos", "Preséntate", "Logros"];
+const CATS = ["General", "Mis ventas", "Preguntas", "Recursos", "Preséntate"];
 const AVS = ["#6d28d9,#00ffff", "#0891b2,#06b6d4", "#7c3aed,#d946ef", "#166534,#22e67a", "#be185d,#fb7185", "#b45309,#f6c453"];
 function grad(seed: string) { let h = 0; for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) >>> 0; return `linear-gradient(135deg,${AVS[h % AVS.length]})`; }
 function ago(iso: string) {
@@ -47,6 +49,11 @@ function rxPresent(reactions: Record<string, number>) {
   return RX_ORDER.filter((k) => (reactions?.[k] || 0) > 0).sort((a, b) => (reactions[b] || 0) - (reactions[a] || 0));
 }
 function esEquipo(role: string) { return role === "admin" || role === "instructor"; }
+function rolLabel(t?: string | null) {
+  if (!t) return null;
+  const m: Record<string, string> = { dropshipper: "Dropshipper", proveedor: "Proveedor", bodega: "Bodega" };
+  return m[t] || t;
+}
 
 const profileCache: Record<string, PubProfile> = {};
 
@@ -71,32 +78,43 @@ function ProfilePop({ author, children }: { author: Author; children: React.Reac
       setShow(true);
       if (profileCache[uid]) { setProf(profileCache[uid]); return; }
       try { const d = await api.get<PubProfile>(`/api/users/${uid}/public`); profileCache[uid] = d; setProf(d); } catch { /* noop */ }
-    }, 320);
+    }, 300);
   }
   function leave() { if (timer.current) clearTimeout(timer.current); setShow(false); }
 
+  const badges = prof?.badges || [];
   return (
     <span className="cf-pwrap" onMouseEnter={enter} onMouseLeave={leave}>
       {children}
       {show && uid && (
         <div className="cf-pop" onMouseEnter={() => setShow(true)} onMouseLeave={leave}>
-          <div className="cf-pop-top">
-            <div className="cf-pop-av" style={prof?.avatar_url ? { backgroundImage: `url(${prof.avatar_url})` } : { background: grad(uid) }}>
-              {!prof?.avatar_url && author.name.charAt(0).toUpperCase()}
-            </div>
-            <div style={{ minWidth: 0 }}>
-              <div className="cf-pop-name">{prof?.name || author.name}{esEquipo(author.role) && <span className="cf-role">Equipo</span>}</div>
-              {prof?.profile_type && <div className="cf-pop-role">{prof.profile_type}</div>}
-            </div>
+          <div className="cf-pop-cover" style={{ background: grad(uid) }} />
+          <div className="cf-pop-av" style={prof?.avatar_url ? { backgroundImage: `url(${prof.avatar_url})` } : { background: grad(uid) }}>
+            {!prof?.avatar_url && author.name.charAt(0).toUpperCase()}
           </div>
-          <div className={`cf-pop-bio${prof?.bio ? "" : " muted"}`}>{prof?.bio || "Este usuario aún no tiene descripción."}</div>
-          {prof?.badges && prof.badges.length > 0 && (
-            <div className="cf-pop-badges">
-              {prof.badges.slice(0, 7).map((b) => b.image_url
-                ? <img key={b.id} src={b.image_url} title={b.diploma_title || b.name} alt="" />
-                : <span key={b.id} className="cf-pop-badge" title={b.name}>{b.icon || "★"}</span>)}
+          <div className="cf-pop-body">
+            <div className="cf-pop-name">
+              {prof?.name || author.name}
+              {esEquipo(author.role) && <span className="cf-role">Equipo</span>}
             </div>
-          )}
+            {rolLabel(prof?.profile_type) && <div className="cf-pop-role">{rolLabel(prof?.profile_type)}</div>}
+            <div className={`cf-pop-bio${prof?.bio ? "" : " muted"}`}>{prof?.bio || "Este usuario aún no tiene descripción."}</div>
+            {badges.length > 0 && (
+              <>
+                <div className="cf-pop-sep">Logros</div>
+                <div className="cf-pop-badges">
+                  {badges.slice(0, 8).map((b) => b.image_url
+                    ? <img key={b.id} src={b.image_url} title={b.diploma_title || b.name} alt="" />
+                    : <span key={b.id} className="cf-pop-badge" title={b.name}>{b.icon || "★"}</span>)}
+                </div>
+              </>
+            )}
+            {prof?.whatsapp && (
+              <a className="cf-pop-wa" href={`https://wa.me/${prof.whatsapp.replace(/[^0-9]/g, "")}`} target="_blank" rel="noreferrer">
+                WhatsApp
+              </a>
+            )}
+          </div>
         </div>
       )}
     </span>
@@ -152,10 +170,11 @@ function CommentItem({ c, isReply, meId, onReact, onReply, onDelete }: {
     <div className={`cf-cmt${isReply ? " reply" : ""}`}>
       <ProfilePop author={c.author}><Avatar a={c.author} cls="cf-ca" /></ProfilePop>
       <div className="cf-cb">
-        <div className="cf-bubble">
+        <div className={`cf-bubble${c.pending ? " pend" : ""}`}>
           <div className="cf-cn">
             <ProfilePop author={c.author}><span className="cf-cn-name">{c.author.name}</span></ProfilePop>
             {esEquipo(c.author.role) && <span className="cf-role">Equipo</span>}
+            {c.pending && <span className="cf-pendtag"><Clock size={10} /> En revisión</span>}
           </div>
           <div className="cf-ct">{c.body}</div>
           {c.reactions_total > 0 && (
@@ -173,6 +192,8 @@ function CommentItem({ c, isReply, meId, onReact, onReply, onDelete }: {
   );
 }
 
+const PREVIEW = 3;
+
 export default function Comunidad() {
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
@@ -183,26 +204,51 @@ export default function Comunidad() {
   const [body, setBody] = useState(""); const [title, setTitle] = useState("");
   const [pcat, setPcat] = useState("General"); const [img, setImg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [lightbox, setLightbox] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const [openC, setOpenC] = useState<Record<string, boolean>>({});
   const [cmts, setCmts] = useState<Record<string, Cmt[]>>({});
   const [cinput, setCinput] = useState<Record<string, string>>({});
+  const [showAll, setShowAll] = useState<Record<string, boolean>>({});
   const [replyOpen, setReplyOpen] = useState<Record<string, boolean>>({});
   const [replyText, setReplyText] = useState<Record<string, string>>({});
+  const inputRefs = useRef<Record<string, HTMLInputElement | null>>({});
 
   async function load() {
     const p = cat === "Todo" ? "" : `&category=${encodeURIComponent(cat)}`;
-    try { setPosts(await api.get<Post[]>(`/api/community/posts?sort=${sort}${p}`)); } catch { setPosts([]); }
+    try {
+      const list = await api.get<Post[]>(`/api/community/posts?sort=${sort}${p}`);
+      setPosts(list);
+      // Precargar comentarios de los posts que tienen, para mostrar la vista previa de 3.
+      const withC = list.filter((x) => x.comments > 0);
+      const results = await Promise.all(withC.map(async (x) => {
+        try { return [x.id, await api.get<Cmt[]>(`/api/community/posts/${x.id}/comments`)] as const; }
+        catch { return [x.id, [] as Cmt[]] as const; }
+      }));
+      const map: Record<string, Cmt[]> = {};
+      for (const [id, arr] of results) map[id] = arr;
+      setCmts(map);
+    } catch { setPosts([]); }
   }
   useEffect(() => { load(); /* eslint-disable-next-line */ }, [cat, sort]);
+
+  // Cerrar lightbox con Escape
+  useEffect(() => {
+    if (!lightbox) return;
+    const h = (e: KeyboardEvent) => { if (e.key === "Escape") setLightbox(null); };
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  }, [lightbox]);
 
   async function publish() {
     if (!body.trim() || busy) return;
     setBusy(true);
     try {
-      await api.post("/api/community/posts", { body: body.trim(), category: pcat, title: title.trim() || null, image_url: img });
+      const r = await api.post<{ ok: boolean; pending?: boolean }>("/api/community/posts", { body: body.trim(), category: pcat, title: title.trim() || null, image_url: img });
       setBody(""); setTitle(""); setImg(null); setPcat("General"); setOpen(false);
+      if (r?.pending) setNotice("Tu publicación fue enviada y aparecerá cuando un administrador la apruebe.");
+      else setNotice(null);
       await load();
     } catch { /* noop */ } finally { setBusy(false); }
   }
@@ -233,33 +279,29 @@ export default function Comunidad() {
     try { const list = await api.get<Cmt[]>(`/api/community/posts/${postId}/comments`); setCmts((s) => ({ ...s, [postId]: list })); return list; } catch { return null; }
   }
 
-  async function toggleComments(p: Post) {
-    const now = !openC[p.id];
-    setOpenC((s) => ({ ...s, [p.id]: now }));
-    if (now && !cmts[p.id]) { setCmts((s) => ({ ...s, [p.id]: [] })); await reloadComments(p.id); }
-  }
+  function countAll(list: Cmt[]): number { return list.reduce((n, c) => n + 1 + countAll(c.replies || []), 0); }
 
   async function sendComment(p: Post) {
     const txt = (cinput[p.id] || "").trim(); if (!txt) return;
     try {
-      await api.post(`/api/community/posts/${p.id}/comments`, { body: txt });
+      const r = await api.post<{ ok: boolean; pending?: boolean }>(`/api/community/posts/${p.id}/comments`, { body: txt });
       setCinput((s) => ({ ...s, [p.id]: "" }));
       const list = await reloadComments(p.id);
       const total = list ? countAll(list) : undefined;
       if (total !== undefined) setPosts((ps) => ps.map((x) => x.id === p.id ? { ...x, comments: total } : x));
+      if (r?.pending) setNotice("Tu comentario fue enviado y aparecerá cuando un administrador lo apruebe.");
     } catch { /* noop */ }
   }
-
-  function countAll(list: Cmt[]): number { return list.reduce((n, c) => n + 1 + countAll(c.replies || []), 0); }
 
   async function sendReply(postId: string, parentId: string) {
     const txt = (replyText[parentId] || "").trim(); if (!txt) return;
     try {
-      await api.post(`/api/community/posts/${postId}/comments`, { body: txt, parent_id: parentId });
+      const r = await api.post<{ ok: boolean; pending?: boolean }>(`/api/community/posts/${postId}/comments`, { body: txt, parent_id: parentId });
       setReplyText((s) => ({ ...s, [parentId]: "" }));
       setReplyOpen((s) => ({ ...s, [parentId]: false }));
       const list = await reloadComments(postId);
       if (list) setPosts((ps) => ps.map((x) => x.id === postId ? { ...x, comments: countAll(list) } : x));
+      if (r?.pending) setNotice("Tu comentario fue enviado y aparecerá cuando un administrador lo apruebe.");
     } catch { /* noop */ }
   }
 
@@ -280,6 +322,8 @@ export default function Comunidad() {
     try { const r = await api.post<{ pinned: boolean }>(`/api/community/posts/${p.id}/pin`, {}); setPosts((ps) => ps.map((x) => x.id === p.id ? { ...x, pinned: r.pinned } : x)); await load(); } catch { /* noop */ }
   }
 
+  function focusComposer(pid: string) { inputRefs.current[pid]?.focus(); }
+
   return (
     <div className="cf-wrap">
       <SectionHero
@@ -288,6 +332,13 @@ export default function Comunidad() {
         title="Comunidad"
         subtitle="Comparte tus avances, celebra tus ventas, haz preguntas y aprende con los demás emprendedores de Academy D&A."
       />
+
+      {notice && (
+        <div className="cf-notice">
+          <Clock size={15} /> <span>{notice}</span>
+          <button className="cf-x" onClick={() => setNotice(null)} aria-label="Cerrar"><X size={16} /></button>
+        </div>
+      )}
 
       {/* composer */}
       {!open ? (
@@ -326,9 +377,15 @@ export default function Comunidad() {
 
       {/* feed */}
       {posts.length === 0 && <div className="cf-empty">Aún no hay publicaciones. ¡Sé el primero en compartir!</div>}
-      {posts.map((p) => (
-        <div key={p.id} className={`cf-post${p.pinned ? " pin" : ""}`}>
+      {posts.map((p) => {
+        const roots = cmts[p.id] || [];
+        const expanded = !!showAll[p.id];
+        const shown = expanded ? roots : roots.slice(0, PREVIEW);
+        const hidden = roots.length - shown.length;
+        return (
+        <div key={p.id} className={`cf-post${p.pinned ? " pin" : ""}${p.pending ? " pending" : ""}`}>
           {p.pinned && <div className="cf-pin"><Pin size={11} /> Fijado</div>}
+          {p.pending && <div className="cf-pendbar"><Clock size={12} /> En revisión — visible solo para ti hasta que un administrador la apruebe</div>}
           <div className="cf-head">
             <ProfilePop author={p.author}><Avatar a={p.author} cls="cf-av" /></ProfilePop>
             <div className="cf-who">
@@ -341,7 +398,12 @@ export default function Comunidad() {
           </div>
           {p.title && <div className="cf-title">{p.title}</div>}
           <div className="cf-body">{p.body}</div>
-          {p.image_url && <div className="cf-img" style={{ backgroundImage: `url(${p.image_url})` }} />}
+          {p.image_url && (
+            <button type="button" className="cf-imgbtn" onClick={() => setLightbox(p.image_url!)} aria-label="Ampliar imagen">
+              <img className="cf-img" src={p.image_url} alt="" loading="lazy" />
+              <span className="cf-imgzoom">⤢</span>
+            </button>
+          )}
 
           {(p.reactions_total > 0 || p.comments > 0) && (
             <div className="cf-stats">
@@ -351,49 +413,63 @@ export default function Comunidad() {
                   <span>{p.reactions_total}</span>
                 </div>
               ) : <span />}
-              {p.comments > 0 && <button className="cf-cmtcount" onClick={() => toggleComments(p)}>{p.comments} comentario{p.comments !== 1 ? "s" : ""}</button>}
+              {p.comments > 0 && <span className="cf-cmtcount">{p.comments} comentario{p.comments !== 1 ? "s" : ""}</span>}
             </div>
           )}
 
           <div className="cf-foot">
             <ReactionControl myReaction={p.my_reaction} onReact={(t) => reactPost(p, t)} />
-            <button className="cf-act" onClick={() => toggleComments(p)}><MessageCircle size={17} /> Comentar</button>
+            <button className="cf-act" onClick={() => focusComposer(p.id)}><MessageCircle size={17} /> Comentar</button>
             {isAdmin && <button className="cf-act cf-admin" onClick={() => pin(p)} title="Fijar"><Pin size={15} /></button>}
             {(isAdmin || p.author.id === user?.id) && <button className="cf-act cf-admin" onClick={() => del(p)} title="Borrar"><Trash2 size={15} /></button>}
           </div>
 
-          {openC[p.id] && (
-            <div className="cf-cmts">
-              {(cmts[p.id] || []).map((c) => (
-                <div key={c.id} className="cf-cthread">
-                  <CommentItem c={c} meId={user?.id} onReact={(cid, t) => reactComment(p.id, cid, t)} onReply={(cid) => setReplyOpen((s) => ({ ...s, [cid]: !s[cid] }))} onDelete={(cid) => delComment(p.id, cid)} />
-                  {(c.replies || []).map((rp) => (
-                    <div key={rp.id} className="cf-replywrap">
-                      <CommentItem c={rp} isReply meId={user?.id} onReact={(cid, t) => reactComment(p.id, cid, t)} onReply={() => setReplyOpen((s) => ({ ...s, [c.id]: !s[c.id] }))} onDelete={(cid) => delComment(p.id, cid)} />
-                    </div>
-                  ))}
-                  {replyOpen[c.id] && (
-                    <div className="cf-cbox reply">
-                      {user && <Avatar a={{ id: user.id, name: user.name, avatar_url: user.avatar_url, role: user.role }} cls="cf-ca" />}
-                      <input autoFocus placeholder={`Responder a ${c.author.name}…`} value={replyText[c.id] || ""}
-                        onChange={(e) => setReplyText((s) => ({ ...s, [c.id]: e.target.value }))}
-                        onKeyDown={(e) => { if (e.key === "Enter") sendReply(p.id, c.id); }} />
-                      <button onClick={() => sendReply(p.id, c.id)}><Send size={15} /></button>
-                    </div>
-                  )}
-                </div>
-              ))}
-              <div className="cf-cbox">
-                {user && <Avatar a={{ id: user.id, name: user.name, avatar_url: user.avatar_url, role: user.role }} cls="cf-ca" />}
-                <input placeholder="Escribe un comentario…" value={cinput[p.id] || ""}
-                  onChange={(e) => setCinput((s) => ({ ...s, [p.id]: e.target.value }))}
-                  onKeyDown={(e) => { if (e.key === "Enter") sendComment(p); }} />
-                <button onClick={() => sendComment(p)}><Send size={15} /></button>
+          <div className="cf-cmts">
+            {hidden > 0 && !expanded && (
+              <button className="cf-vermas" onClick={() => setShowAll((s) => ({ ...s, [p.id]: true }))}>
+                Ver {hidden} comentario{hidden !== 1 ? "s" : ""} más
+              </button>
+            )}
+            {shown.map((c) => (
+              <div key={c.id} className="cf-cthread">
+                <CommentItem c={c} meId={user?.id} onReact={(cid, t) => reactComment(p.id, cid, t)} onReply={(cid) => setReplyOpen((s) => ({ ...s, [cid]: !s[cid] }))} onDelete={(cid) => delComment(p.id, cid)} />
+                {(c.replies || []).map((rp) => (
+                  <div key={rp.id} className="cf-replywrap">
+                    <CommentItem c={rp} isReply meId={user?.id} onReact={(cid, t) => reactComment(p.id, cid, t)} onReply={() => setReplyOpen((s) => ({ ...s, [c.id]: !s[c.id] }))} onDelete={(cid) => delComment(p.id, cid)} />
+                  </div>
+                ))}
+                {replyOpen[c.id] && (
+                  <div className="cf-cbox reply">
+                    {user && <Avatar a={{ id: user.id, name: user.name, avatar_url: user.avatar_url, role: user.role }} cls="cf-ca" />}
+                    <input autoFocus placeholder={`Responder a ${c.author.name}…`} value={replyText[c.id] || ""}
+                      onChange={(e) => setReplyText((s) => ({ ...s, [c.id]: e.target.value }))}
+                      onKeyDown={(e) => { if (e.key === "Enter") sendReply(p.id, c.id); }} />
+                    <button onClick={() => sendReply(p.id, c.id)}><Send size={15} /></button>
+                  </div>
+                )}
               </div>
+            ))}
+            {expanded && roots.length > PREVIEW && (
+              <button className="cf-vermas ghost" onClick={() => setShowAll((s) => ({ ...s, [p.id]: false }))}>Ver menos</button>
+            )}
+            <div className="cf-cbox">
+              {user && <Avatar a={{ id: user.id, name: user.name, avatar_url: user.avatar_url, role: user.role }} cls="cf-ca" />}
+              <input ref={(el) => { inputRefs.current[p.id] = el; }} placeholder="Escribe un comentario…" value={cinput[p.id] || ""}
+                onChange={(e) => setCinput((s) => ({ ...s, [p.id]: e.target.value }))}
+                onKeyDown={(e) => { if (e.key === "Enter") sendComment(p); }} />
+              <button onClick={() => sendComment(p)}><Send size={15} /></button>
             </div>
-          )}
+          </div>
         </div>
-      ))}
+      );})}
+
+      {/* Lightbox de imagen */}
+      {lightbox && (
+        <div className="cf-lb" onClick={() => setLightbox(null)}>
+          <button className="cf-lb-x" onClick={() => setLightbox(null)} aria-label="Cerrar"><X size={22} /></button>
+          <img src={lightbox} alt="" onClick={(e) => e.stopPropagation()} />
+        </div>
+      )}
     </div>
   );
 }

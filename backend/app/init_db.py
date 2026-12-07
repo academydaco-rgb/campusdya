@@ -35,6 +35,9 @@ _MIGRATIONS = [
     "ALTER TABLE diplomas ADD COLUMN IF NOT EXISTS buttons JSONB",
     "ALTER TABLE post_likes ADD COLUMN IF NOT EXISTS reaction VARCHAR(12) NOT NULL DEFAULT 'like'",
     "ALTER TABLE post_comments ADD COLUMN IF NOT EXISTS parent_id UUID",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS muted BOOLEAN NOT NULL DEFAULT FALSE",
+    "ALTER TABLE notifications ADD COLUMN IF NOT EXISTS user_id UUID",
+    "UPDATE posts SET category='Mis ventas' WHERE category='Logros'",
 ]
 
 

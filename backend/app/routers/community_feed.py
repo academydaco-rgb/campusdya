@@ -1,17 +1,18 @@
 import uuid
 from pydantic import BaseModel
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select, func, delete
+from sqlalchemy import select, func, delete, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.core.deps import get_current_user, require_admin
 from app.models.user import User
 from app.models.community import Post, PostLike, PostComment, PostCommentLike
+from app.models.notification import Notification
 from app.services import gamification as gam
 
 router = APIRouter(prefix="/api/community", tags=["community"])
 
-CATEGORIES = ["General", "Mis ventas", "Preguntas", "Recursos", "Preséntate", "Logros"]
+CATEGORIES = ["General", "Mis ventas", "Preguntas", "Recursos", "Preséntate"]
 REACTIONS = ["like", "love", "haha", "wow", "sad", "angry"]
 
 
@@ -31,10 +32,27 @@ class ReactIn(BaseModel):
     reaction: str = "like"
 
 
+def _is_mod(u: User) -> bool:
+    return u.role in ("admin", "instructor")
+
+
 def _author(u: User | None):
     if not u:
         return {"id": None, "name": "Usuario", "avatar_url": None, "role": "alumno"}
     return {"id": str(u.id), "name": u.name, "avatar_url": u.avatar_url, "role": u.role}
+
+
+async def _notify_author(db: AsyncSession, post: Post, actor: User):
+    """Avisa al autor del post que alguien comentó (notificación dirigida)."""
+    if not post or post.user_id == actor.id:
+        return
+    titulo = "💬 Nuevo comentario"
+    cuerpo = f"{actor.name} comentó tu publicación en la comunidad."
+    db.add(Notification(
+        title=titulo, body=cuerpo, user_id=post.user_id,
+        link_url="/comunidad", link_label="Ver comentario", status="published",
+        created_by=actor.id,
+    ))
 
 
 @router.get("/categories")
@@ -46,7 +64,13 @@ async def categories(user: User = Depends(get_current_user)):
 async def list_posts(category: str | None = None, sort: str = "recent", limit: int = 50,
                      db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
     limit = max(1, min(100, limit))
-    q = select(Post).where(Post.status == "visible")
+    # Visibles para todos; los pendientes solo los ve su autor o un moderador.
+    if _is_mod(user):
+        vis = Post.status.in_(["visible", "pending"])
+    else:
+        vis = or_(Post.status == "visible",
+                  (Post.status == "pending") & (Post.user_id == user.id))
+    q = select(Post).where(vis)
     if category and category != "Todo":
         q = q.where(Post.category == category)
     posts = (await db.execute(q)).scalars().all()
@@ -70,6 +94,7 @@ async def list_posts(category: str | None = None, sort: str = "recent", limit: i
             "author": _author(umap.get(p.user_id)),
             "likes": total, "comments": int(cc.get(p.id, 0)),
             "reactions": rx, "reactions_total": total, "my_reaction": my_rx.get(p.id),
+            "status": p.status, "pending": p.status == "pending",
         })
     if sort == "top":
         out.sort(key=lambda x: (x["pinned"], x["likes"], x["created_at"]), reverse=True)
@@ -80,17 +105,21 @@ async def list_posts(category: str | None = None, sort: str = "recent", limit: i
 
 @router.post("/posts")
 async def create_post(data: PostCreate, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    if getattr(user, "muted", False) and not _is_mod(user):
+        raise HTTPException(status_code=403, detail="Tu cuenta está bloqueada para publicar en la comunidad.")
     body = (data.body or "").strip()
     if not body:
         raise HTTPException(status_code=400, detail="Escribe algo para publicar")
     cat = data.category if data.category in CATEGORIES else "General"
-    p = Post(user_id=user.id, category=cat, title=(data.title or None), body=body, image_url=(data.image_url or None))
+    status = "visible" if _is_mod(user) else "pending"
+    p = Post(user_id=user.id, category=cat, title=(data.title or None), body=body,
+             image_url=(data.image_url or None), status=status)
     db.add(p)
-    if user.role not in ("admin", "instructor"):
+    if not _is_mod(user):
         await gam.activity(db, user.id, gam.XP_POST, "post")
     await db.commit()
     await db.refresh(p)
-    return {"id": str(p.id), "ok": True}
+    return {"id": str(p.id), "ok": True, "pending": status == "pending"}
 
 
 @router.post("/posts/{post_id}/like")
@@ -128,7 +157,12 @@ async def react(post_id: uuid.UUID, data: ReactIn, db: AsyncSession = Depends(ge
 
 @router.get("/posts/{post_id}/comments")
 async def list_comments(post_id: uuid.UUID, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
-    rows = (await db.execute(select(PostComment).where(PostComment.post_id == post_id, PostComment.status == "visible").order_by(PostComment.created_at))).scalars().all()
+    if _is_mod(user):
+        vis = PostComment.status.in_(["visible", "pending"])
+    else:
+        vis = or_(PostComment.status == "visible",
+                  (PostComment.status == "pending") & (PostComment.user_id == user.id))
+    rows = (await db.execute(select(PostComment).where(PostComment.post_id == post_id, vis).order_by(PostComment.created_at))).scalars().all()
     if not rows:
         return []
     cids = [c.id for c in rows]
@@ -143,7 +177,8 @@ async def list_comments(post_id: uuid.UUID, db: AsyncSession = Depends(get_db), 
         rx = rxmap.get(c.id, {})
         return {"id": str(c.id), "body": c.body, "created_at": c.created_at.isoformat(),
                 "author": _author(umap.get(c.user_id)), "parent_id": (str(c.parent_id) if c.parent_id else None),
-                "reactions": rx, "reactions_total": sum(rx.values()), "my_reaction": my_rx.get(c.id), "replies": []}
+                "reactions": rx, "reactions_total": sum(rx.values()), "my_reaction": my_rx.get(c.id),
+                "status": c.status, "pending": c.status == "pending", "replies": []}
 
     smap = {c.id: ser(c) for c in rows}
     roots = []
@@ -158,6 +193,8 @@ async def list_comments(post_id: uuid.UUID, db: AsyncSession = Depends(get_db), 
 
 @router.post("/posts/{post_id}/comments")
 async def add_comment(post_id: uuid.UUID, data: CommentCreate, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    if getattr(user, "muted", False) and not _is_mod(user):
+        raise HTTPException(status_code=403, detail="Tu cuenta está bloqueada para comentar en la comunidad.")
     body = (data.body or "").strip()
     if not body:
         raise HTTPException(status_code=400, detail="Escribe un comentario")
@@ -168,13 +205,16 @@ async def add_comment(post_id: uuid.UUID, data: CommentCreate, db: AsyncSession 
     if parent_id:
         parent = (await db.execute(select(PostComment).where(PostComment.id == parent_id, PostComment.post_id == post_id))).scalar_one_or_none()
         parent_id = (parent.parent_id or parent.id) if parent else None
-    c = PostComment(post_id=post_id, user_id=user.id, body=body, parent_id=parent_id)
+    status = "visible" if _is_mod(user) else "pending"
+    c = PostComment(post_id=post_id, user_id=user.id, body=body, parent_id=parent_id, status=status)
     db.add(c)
-    if user.role not in ("admin", "instructor"):
+    if not _is_mod(user):
         await gam.activity(db, user.id, gam.XP_COMMENT, "comment")
+    if status == "visible":
+        await _notify_author(db, post, user)
     await db.commit()
     await db.refresh(c)
-    return {"id": str(c.id), "ok": True}
+    return {"id": str(c.id), "ok": True, "pending": status == "pending"}
 
 
 @router.post("/comments/{comment_id}/react")
@@ -228,3 +268,105 @@ async def pin_post(post_id: uuid.UUID, db: AsyncSession = Depends(get_db), admin
     post.pinned = not post.pinned
     await db.commit()
     return {"ok": True, "pinned": post.pinned}
+
+
+# ───────────────────────── Moderación (admin / instructor) ─────────────────────────
+
+async def _require_mod(user: User = Depends(get_current_user)) -> User:
+    if not _is_mod(user):
+        raise HTTPException(status_code=403, detail="Solo moderadores")
+    return user
+
+
+@router.get("/admin/pending")
+async def admin_pending(db: AsyncSession = Depends(get_db), mod: User = Depends(_require_mod)):
+    pposts = (await db.execute(select(Post).where(Post.status == "pending").order_by(Post.created_at.desc()).limit(200))).scalars().all()
+    pcoms = (await db.execute(select(PostComment).where(PostComment.status == "pending").order_by(PostComment.created_at.desc()).limit(200))).scalars().all()
+    uids = {p.user_id for p in pposts} | {c.user_id for c in pcoms}
+    post_ids = {c.post_id for c in pcoms}
+    umap = {u.id: u for u in (await db.execute(select(User).where(User.id.in_(uids)))).scalars().all()} if uids else {}
+    postmap = {p.id: p for p in (await db.execute(select(Post).where(Post.id.in_(post_ids)))).scalars().all()} if post_ids else {}
+    posts_out = [{
+        "id": str(p.id), "category": p.category, "title": p.title, "body": p.body,
+        "image_url": p.image_url, "created_at": p.created_at.isoformat(),
+        "author": _author(umap.get(p.user_id)),
+    } for p in pposts]
+    coms_out = []
+    for c in pcoms:
+        parent_post = postmap.get(c.post_id)
+        coms_out.append({
+            "id": str(c.id), "body": c.body, "created_at": c.created_at.isoformat(),
+            "author": _author(umap.get(c.user_id)),
+            "post_id": str(c.post_id),
+            "post_preview": (parent_post.title or (parent_post.body[:80] if parent_post else "")) if parent_post else "",
+        })
+    return {"posts": posts_out, "comments": coms_out}
+
+
+@router.post("/admin/posts/{post_id}/approve")
+async def approve_post(post_id: uuid.UUID, db: AsyncSession = Depends(get_db), mod: User = Depends(_require_mod)):
+    p = (await db.execute(select(Post).where(Post.id == post_id))).scalar_one_or_none()
+    if not p:
+        raise HTTPException(status_code=404, detail="No encontrada")
+    p.status = "visible"
+    await db.commit()
+    return {"ok": True}
+
+
+@router.post("/admin/posts/{post_id}/reject")
+async def reject_post(post_id: uuid.UUID, db: AsyncSession = Depends(get_db), mod: User = Depends(_require_mod)):
+    p = (await db.execute(select(Post).where(Post.id == post_id))).scalar_one_or_none()
+    if not p:
+        raise HTTPException(status_code=404, detail="No encontrada")
+    p.status = "hidden"
+    await db.commit()
+    return {"ok": True}
+
+
+@router.post("/admin/comments/{comment_id}/approve")
+async def approve_comment(comment_id: uuid.UUID, db: AsyncSession = Depends(get_db), mod: User = Depends(_require_mod)):
+    c = (await db.execute(select(PostComment).where(PostComment.id == comment_id))).scalar_one_or_none()
+    if not c:
+        raise HTTPException(status_code=404, detail="No encontrado")
+    was_pending = c.status != "visible"
+    c.status = "visible"
+    if was_pending:
+        post = (await db.execute(select(Post).where(Post.id == c.post_id))).scalar_one_or_none()
+        actor = (await db.execute(select(User).where(User.id == c.user_id))).scalar_one_or_none()
+        if post and actor:
+            await _notify_author(db, post, actor)
+    await db.commit()
+    return {"ok": True}
+
+
+@router.post("/admin/comments/{comment_id}/reject")
+async def reject_comment(comment_id: uuid.UUID, db: AsyncSession = Depends(get_db), mod: User = Depends(_require_mod)):
+    c = (await db.execute(select(PostComment).where(PostComment.id == comment_id))).scalar_one_or_none()
+    if not c:
+        raise HTTPException(status_code=404, detail="No encontrado")
+    c.status = "hidden"
+    await db.commit()
+    return {"ok": True}
+
+
+@router.get("/admin/users")
+async def admin_users(q: str | None = None, db: AsyncSession = Depends(get_db), mod: User = Depends(_require_mod)):
+    stmt = select(User).order_by(User.name)
+    if q:
+        like = f"%{q.strip()}%"
+        stmt = stmt.where(or_(User.name.ilike(like), User.email.ilike(like)))
+    rows = (await db.execute(stmt.limit(100))).scalars().all()
+    return [{"id": str(u.id), "name": u.name, "email": u.email, "role": u.role,
+             "avatar_url": u.avatar_url, "muted": bool(getattr(u, "muted", False))} for u in rows]
+
+
+@router.post("/admin/users/{user_id}/mute")
+async def toggle_mute(user_id: uuid.UUID, db: AsyncSession = Depends(get_db), mod: User = Depends(_require_mod)):
+    u = (await db.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
+    if not u:
+        raise HTTPException(status_code=404, detail="Usuario no encontrado")
+    if u.role == "admin":
+        raise HTTPException(status_code=400, detail="No puedes bloquear a un administrador")
+    u.muted = not bool(getattr(u, "muted", False))
+    await db.commit()
+    return {"ok": True, "muted": u.muted}
