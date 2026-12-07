@@ -96,40 +96,44 @@ function ProfilePop({ author, children, mode = "hover" }: { author: Author; chil
   }, [mode, show]);
 
   const badges = prof?.badges || [];
+  const card = (
+    <div className={`cf-pop${mode === "click" ? " modal" : ""}`}
+      onMouseEnter={() => { if (mode === "hover") setShow(true); }} onMouseLeave={leave} onClick={(e) => e.stopPropagation()}>
+      <div className="cf-pop-cover" style={{ background: grad(uid || author.name) }} />
+      <div className="cf-pop-av" style={prof?.avatar_url ? { backgroundImage: `url(${prof.avatar_url})` } : { background: grad(uid || author.name) }}>
+        {!prof?.avatar_url && author.name.charAt(0).toUpperCase()}
+      </div>
+      <div className="cf-pop-body">
+        <div className="cf-pop-name">
+          {prof?.name || author.name}
+          {esEquipo(author.role) && <span className="cf-role">Equipo</span>}
+        </div>
+        {rolLabel(prof?.profile_type) && <div className="cf-pop-role">{rolLabel(prof?.profile_type)}</div>}
+        <div className={`cf-pop-bio${prof?.bio ? "" : " muted"}`}>{prof?.bio || "Este usuario aún no tiene descripción."}</div>
+        {badges.length > 0 && (
+          <>
+            <div className="cf-pop-sep">Logros</div>
+            <div className="cf-pop-badges">
+              {badges.slice(0, 8).map((b) => b.image_url
+                ? <img key={b.id} src={b.image_url} title={b.diploma_title || b.name} alt="" />
+                : <span key={b.id} className="cf-pop-badge" title={b.name}>{b.icon || "★"}</span>)}
+            </div>
+          </>
+        )}
+        {prof?.whatsapp && (
+          <a className="cf-pop-wa" href={`https://wa.me/${prof.whatsapp.replace(/[^0-9]/g, "")}`} target="_blank" rel="noreferrer">
+            WhatsApp
+          </a>
+        )}
+      </div>
+    </div>
+  );
   return (
     <span className="cf-pwrap" ref={wrapRef} onMouseEnter={enter} onMouseLeave={leave} onClick={onClick}>
       {children}
-      {show && uid && (
-        <div className="cf-pop" onMouseEnter={() => { if (mode === "hover") setShow(true); }} onMouseLeave={leave} onClick={(e) => e.stopPropagation()}>
-          <div className="cf-pop-cover" style={{ background: grad(uid) }} />
-          <div className="cf-pop-av" style={prof?.avatar_url ? { backgroundImage: `url(${prof.avatar_url})` } : { background: grad(uid) }}>
-            {!prof?.avatar_url && author.name.charAt(0).toUpperCase()}
-          </div>
-          <div className="cf-pop-body">
-            <div className="cf-pop-name">
-              {prof?.name || author.name}
-              {esEquipo(author.role) && <span className="cf-role">Equipo</span>}
-            </div>
-            {rolLabel(prof?.profile_type) && <div className="cf-pop-role">{rolLabel(prof?.profile_type)}</div>}
-            <div className={`cf-pop-bio${prof?.bio ? "" : " muted"}`}>{prof?.bio || "Este usuario aún no tiene descripción."}</div>
-            {badges.length > 0 && (
-              <>
-                <div className="cf-pop-sep">Logros</div>
-                <div className="cf-pop-badges">
-                  {badges.slice(0, 8).map((b) => b.image_url
-                    ? <img key={b.id} src={b.image_url} title={b.diploma_title || b.name} alt="" />
-                    : <span key={b.id} className="cf-pop-badge" title={b.name}>{b.icon || "★"}</span>)}
-                </div>
-              </>
-            )}
-            {prof?.whatsapp && (
-              <a className="cf-pop-wa" href={`https://wa.me/${prof.whatsapp.replace(/[^0-9]/g, "")}`} target="_blank" rel="noreferrer">
-                WhatsApp
-              </a>
-            )}
-          </div>
-        </div>
-      )}
+      {show && uid && (mode === "click" ? (
+        <div className="cf-modal-back" onClick={(e) => { e.stopPropagation(); setShow(false); }}>{card}</div>
+      ) : card)}
     </span>
   );
 }
@@ -403,9 +407,12 @@ export default function Comunidad() {
           <div className="cf-head">
             <ProfilePop author={p.author}><Avatar a={p.author} cls="cf-av" /></ProfilePop>
             <div className="cf-who">
-              <ProfilePop author={p.author}>
-                <span className="cf-name">{p.author.name}{esEquipo(p.author.role) && <span className="cf-role">Equipo</span>}</span>
-              </ProfilePop>
+              <div className="cf-whorow">
+                <ProfilePop author={p.author}>
+                  <span className="cf-name">{p.author.name}{esEquipo(p.author.role) && <span className="cf-role">Equipo</span>}</span>
+                </ProfilePop>
+                <ProfilePop author={p.author} mode="click"><span className="cf-verperfil">ver perfil</span></ProfilePop>
+              </div>
               <div className="cf-meta">{ago(p.created_at)}</div>
             </div>
             <span className="cf-cat">{p.category}</span>
