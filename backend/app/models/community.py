@@ -37,6 +37,7 @@ class PostLike(Base, TimestampMixin):
     id: Mapped[uuid.UUID] = uuid_pk()
     user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
     post_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("posts.id", ondelete="CASCADE"), index=True, nullable=False)
+    reaction: Mapped[str] = mapped_column(String(12), default="like", nullable=False)  # like|love|haha|wow|sad|angry
 
 
 class PostComment(Base, TimestampMixin):

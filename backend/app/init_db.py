@@ -33,6 +33,7 @@ _MIGRATIONS = [
     "ALTER TABLE diplomas ADD COLUMN IF NOT EXISTS teacher2_id UUID",
     "ALTER TABLE diplomas ADD COLUMN IF NOT EXISTS contact_whatsapp VARCHAR(40)",
     "ALTER TABLE diplomas ADD COLUMN IF NOT EXISTS buttons JSONB",
+    "ALTER TABLE post_likes ADD COLUMN IF NOT EXISTS reaction VARCHAR(12) NOT NULL DEFAULT 'like'",
 ]
 
 

@@ -3,14 +3,20 @@ import { useEffect, useRef, useState } from "react";
 import { api, uploadImageUser } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import SectionHero from "@/components/SectionHero";
-import { MessagesSquare, Heart, MessageCircle, Image as ImageIcon, X, Pin, Trash2, Send } from "lucide-react";
+import { MessagesSquare, MessageCircle, Image as ImageIcon, X, Pin, Trash2, Send } from "lucide-react";
 
 type Author = { id: string | null; name: string; avatar_url?: string | null; role: string };
 type Post = {
   id: string; category: string; title?: string | null; body: string; image_url?: string | null;
-  pinned: boolean; created_at: string; author: Author; likes: number; comments: number; liked: boolean;
+  pinned: boolean; created_at: string; author: Author; likes: number; comments: number;
+  reactions: Record<string, number>; reactions_total: number; my_reaction: string | null;
 };
 type Cmt = { id: string; body: string; created_at: string; author: Author };
+type PubProfile = {
+  id: string; name: string; avatar_url?: string | null; bio?: string | null;
+  whatsapp?: string | null; profile_type?: string | null;
+  badges?: { id: string; name: string; icon?: string | null; image_url?: string | null; diploma_title?: string | null }[];
+};
 
 const CATS = ["General", "Mis ventas", "Preguntas", "Recursos", "Preséntate", "Logros"];
 const AVS = ["#6d28d9,#00ffff", "#0891b2,#06b6d4", "#7c3aed,#d946ef", "#166534,#22e67a", "#be185d,#fb7185", "#b45309,#f6c453"];
@@ -24,10 +30,91 @@ function ago(iso: string) {
   return new Date(iso).toLocaleDateString("es-CO", { day: "2-digit", month: "short" });
 }
 
+// ── Reacciones estilo Facebook ──
+const RX: Record<string, { e: string; l: string; c: string }> = {
+  like: { e: "👍", l: "Me gusta", c: "#2d88ff" },
+  love: { e: "❤️", l: "Me encanta", c: "#f33e58" },
+  haha: { e: "😆", l: "Me divierte", c: "#f7b125" },
+  wow: { e: "😮", l: "Me asombra", c: "#f7b125" },
+  sad: { e: "😢", l: "Me entristece", c: "#f7b125" },
+  angry: { e: "😡", l: "Me enoja", c: "#e9710f" },
+};
+const RX_ORDER = ["like", "love", "haha", "wow", "sad", "angry"];
+
+const profileCache: Record<string, PubProfile> = {};
+
 function Avatar({ a, cls }: { a: Author; cls: string }) {
   return (
     <div className={cls} style={a.avatar_url ? { backgroundImage: `url(${a.avatar_url})` } : { background: grad(a.id || a.name) }}>
       {!a.avatar_url && a.name.charAt(0).toUpperCase()}
+    </div>
+  );
+}
+
+// ── Popup de perfil (foto + rol + descripción + insignias) ──
+function ProfilePop({ author, children, side }: { author: Author; children: React.ReactNode; side?: "right" }) {
+  const [show, setShow] = useState(false);
+  const [prof, setProf] = useState<PubProfile | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const uid = author.id;
+  const esEquipo = author.role === "admin" || author.role === "instructor";
+
+  function enter() {
+    if (!uid) return;
+    timer.current = setTimeout(async () => {
+      setShow(true);
+      if (profileCache[uid]) { setProf(profileCache[uid]); return; }
+      try { const d = await api.get<PubProfile>(`/api/users/${uid}/public`); profileCache[uid] = d; setProf(d); } catch { /* noop */ }
+    }, 320);
+  }
+  function leave() { if (timer.current) clearTimeout(timer.current); setShow(false); }
+
+  return (
+    <span className="cf-pwrap" onMouseEnter={enter} onMouseLeave={leave}>
+      {children}
+      {show && uid && (
+        <div className={`cf-pop${side === "right" ? " r" : ""}`} onMouseEnter={() => setShow(true)} onMouseLeave={leave}>
+          <div className="cf-pop-top">
+            <div className="cf-pop-av" style={prof?.avatar_url ? { backgroundImage: `url(${prof.avatar_url})` } : { background: grad(uid) }}>
+              {!prof?.avatar_url && author.name.charAt(0).toUpperCase()}
+            </div>
+            <div style={{ minWidth: 0 }}>
+              <div className="cf-pop-name">{prof?.name || author.name}{esEquipo && <span className="cf-role">Equipo</span>}</div>
+              {prof?.profile_type && <div className="cf-pop-role">{prof.profile_type}</div>}
+            </div>
+          </div>
+          <div className={`cf-pop-bio${prof?.bio ? "" : " muted"}`}>{prof?.bio || "Este usuario aún no tiene descripción."}</div>
+          {prof?.badges && prof.badges.length > 0 && (
+            <div className="cf-pop-badges">
+              {prof.badges.slice(0, 7).map((b) => b.image_url
+                ? <img key={b.id} src={b.image_url} title={b.diploma_title || b.name} alt="" />
+                : <span key={b.id} className="cf-pop-badge" title={b.name}>{b.icon || "★"}</span>)}
+            </div>
+          )}
+        </div>
+      )}
+    </span>
+  );
+}
+
+// ── Botón de reacción con selector flotante ──
+function ReactBar({ p, onReact }: { p: Post; onReact: (type: string) => void }) {
+  const [show, setShow] = useState(false);
+  const cur = p.my_reaction ? RX[p.my_reaction] : null;
+  return (
+    <div className="cf-react" onMouseLeave={() => setShow(false)}>
+      {show && (
+        <div className="cf-rxfly">
+          {RX_ORDER.map((k) => (
+            <button key={k} className="cf-rxopt" title={RX[k].l} onClick={() => { onReact(k); setShow(false); }}>{RX[k].e}</button>
+          ))}
+        </div>
+      )}
+      <button className={`cf-act${cur ? " reacted" : ""}`} style={cur ? { color: cur.c } : undefined}
+        onMouseEnter={() => setShow(true)}
+        onClick={() => onReact(p.my_reaction || "like")}>
+        <span className="cf-rxicon">{cur ? cur.e : "👍"}</span> {cur ? cur.l : "Me gusta"}
+      </button>
     </div>
   );
 }
@@ -69,10 +156,10 @@ export default function Comunidad() {
     try { setImg(await uploadImageUser(f)); } catch { /* noop */ }
   }
 
-  async function like(p: Post) {
+  async function react(p: Post, type: string) {
     try {
-      const r = await api.post<{ liked: boolean; likes: number }>(`/api/community/posts/${p.id}/like`, {});
-      setPosts((ps) => ps.map((x) => x.id === p.id ? { ...x, liked: r.liked, likes: r.likes } : x));
+      const r = await api.post<{ my_reaction: string | null; reactions: Record<string, number>; reactions_total: number }>(`/api/community/posts/${p.id}/react`, { reaction: type });
+      setPosts((ps) => ps.map((x) => x.id === p.id ? { ...x, my_reaction: r.my_reaction, reactions: r.reactions, reactions_total: r.reactions_total, likes: r.reactions_total } : x));
     } catch { /* noop */ }
   }
 
@@ -101,6 +188,10 @@ export default function Comunidad() {
   }
   async function pin(p: Post) {
     try { const r = await api.post<{ pinned: boolean }>(`/api/community/posts/${p.id}/pin`, {}); setPosts((ps) => ps.map((x) => x.id === p.id ? { ...x, pinned: r.pinned } : x)); await load(); } catch { /* noop */ }
+  }
+
+  function rxPresent(p: Post) {
+    return RX_ORDER.filter((k) => (p.reactions?.[k] || 0) > 0).sort((a, b) => (p.reactions[b] || 0) - (p.reactions[a] || 0));
   }
 
   return (
@@ -153,9 +244,11 @@ export default function Comunidad() {
         <div key={p.id} className={`cf-post${p.pinned ? " pin" : ""}`}>
           {p.pinned && <div className="cf-pin"><Pin size={11} /> Fijado</div>}
           <div className="cf-head">
-            <Avatar a={p.author} cls="cf-av" />
+            <ProfilePop author={p.author}><Avatar a={p.author} cls="cf-av" /></ProfilePop>
             <div className="cf-who">
-              <div className="cf-name">{p.author.name}{(p.author.role === "admin" || p.author.role === "instructor") && <span className="cf-role">Equipo</span>}</div>
+              <ProfilePop author={p.author}>
+                <span className="cf-name">{p.author.name}{(p.author.role === "admin" || p.author.role === "instructor") && <span className="cf-role">Equipo</span>}</span>
+              </ProfilePop>
               <div className="cf-meta">{ago(p.created_at)}</div>
             </div>
             <span className="cf-cat">{p.category}</span>
@@ -163,23 +256,43 @@ export default function Comunidad() {
           {p.title && <div className="cf-title">{p.title}</div>}
           <div className="cf-body">{p.body}</div>
           {p.image_url && <div className="cf-img" style={{ backgroundImage: `url(${p.image_url})` }} />}
+
+          {(p.reactions_total > 0 || p.comments > 0) && (
+            <div className="cf-stats">
+              {p.reactions_total > 0 ? (
+                <div className="cf-rxsum">
+                  <span className="cf-rxbubbles">{rxPresent(p).slice(0, 3).map((k) => <span key={k} className="cf-rxb">{RX[k].e}</span>)}</span>
+                  <span>{p.reactions_total}</span>
+                </div>
+              ) : <span />}
+              {p.comments > 0 && <button className="cf-cmtcount" onClick={() => toggleComments(p)}>{p.comments} comentario{p.comments !== 1 ? "s" : ""}</button>}
+            </div>
+          )}
+
           <div className="cf-foot">
-            <button className={`cf-act${p.liked ? " liked" : ""}`} onClick={() => like(p)}>
-              <Heart size={17} fill={p.liked ? "currentColor" : "none"} /> {p.likes}
-            </button>
-            <button className="cf-act" onClick={() => toggleComments(p)}><MessageCircle size={17} /> {p.comments}</button>
-            {(isAdmin) && <button className="cf-act cf-admin" onClick={() => pin(p)}><Pin size={15} /></button>}
-            {(isAdmin || p.author.id === user?.id) && <button className="cf-act cf-admin" onClick={() => del(p)}><Trash2 size={15} /></button>}
+            <ReactBar p={p} onReact={(t) => react(p, t)} />
+            <button className="cf-act" onClick={() => toggleComments(p)}><MessageCircle size={17} /> Comentar</button>
+            {isAdmin && <button className="cf-act cf-admin" onClick={() => pin(p)} title="Fijar"><Pin size={15} /></button>}
+            {(isAdmin || p.author.id === user?.id) && <button className="cf-act cf-admin" onClick={() => del(p)} title="Borrar"><Trash2 size={15} /></button>}
           </div>
+
           {openC[p.id] && (
             <div className="cf-cmts">
               {(cmts[p.id] || []).map((c) => (
                 <div key={c.id} className="cf-cmt">
-                  <Avatar a={c.author} cls="cf-ca" />
-                  <div className="cf-cb"><div className="cf-cn">{c.author.name} <span className="cf-ct-time">· {ago(c.created_at)}</span></div><div className="cf-ct">{c.body}</div></div>
+                  <ProfilePop author={c.author}><Avatar a={c.author} cls="cf-ca" /></ProfilePop>
+                  <div className="cf-cb">
+                    <div className="cf-cn">
+                      <ProfilePop author={c.author}><span className="cf-cn-name">{c.author.name}</span></ProfilePop>
+                      {(c.author.role === "admin" || c.author.role === "instructor") && <span className="cf-role">Equipo</span>}
+                      <span className="cf-ct-time">· {ago(c.created_at)}</span>
+                    </div>
+                    <div className="cf-ct">{c.body}</div>
+                  </div>
                 </div>
               ))}
               <div className="cf-cbox">
+                {user && <Avatar a={{ id: user.id, name: user.name, avatar_url: user.avatar_url, role: user.role }} cls="cf-ca" />}
                 <input placeholder="Escribe un comentario…" value={cinput[p.id] || ""}
                   onChange={(e) => setCinput((s) => ({ ...s, [p.id]: e.target.value }))}
                   onKeyDown={(e) => { if (e.key === "Enter") sendComment(p); }} />

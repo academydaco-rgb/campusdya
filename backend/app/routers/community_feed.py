@@ -12,6 +12,7 @@ from app.services import gamification as gam
 router = APIRouter(prefix="/api/community", tags=["community"])
 
 CATEGORIES = ["General", "Mis ventas", "Preguntas", "Recursos", "Preséntate", "Logros"]
+REACTIONS = ["like", "love", "haha", "wow", "sad", "angry"]
 
 
 class PostCreate(BaseModel):
@@ -23,6 +24,10 @@ class PostCreate(BaseModel):
 
 class CommentCreate(BaseModel):
     body: str
+
+
+class ReactIn(BaseModel):
+    reaction: str = "like"
 
 
 def _author(u: User | None):
@@ -48,17 +53,22 @@ async def list_posts(category: str | None = None, sort: str = "recent", limit: i
         return []
     ids = [p.id for p in posts]
     umap = {u.id: u for u in (await db.execute(select(User).where(User.id.in_([p.user_id for p in posts])))).scalars().all()}
-    lc = dict((await db.execute(select(PostLike.post_id, func.count()).where(PostLike.post_id.in_(ids)).group_by(PostLike.post_id))).all())
+    rc_rows = (await db.execute(select(PostLike.post_id, PostLike.reaction, func.count()).where(PostLike.post_id.in_(ids)).group_by(PostLike.post_id, PostLike.reaction))).all()
+    reactions: dict = {}
+    for pid, rx, n in rc_rows:
+        reactions.setdefault(pid, {})[(rx or "like")] = int(n)
     cc = dict((await db.execute(select(PostComment.post_id, func.count()).where(PostComment.post_id.in_(ids), PostComment.status == "visible").group_by(PostComment.post_id))).all())
-    mine = set((await db.execute(select(PostLike.post_id).where(PostLike.user_id == user.id, PostLike.post_id.in_(ids)))).scalars().all())
+    my_rx = dict((await db.execute(select(PostLike.post_id, PostLike.reaction).where(PostLike.user_id == user.id, PostLike.post_id.in_(ids)))).all())
     out = []
     for p in posts:
+        rx = reactions.get(p.id, {})
+        total = sum(rx.values())
         out.append({
             "id": str(p.id), "category": p.category, "title": p.title, "body": p.body,
             "image_url": p.image_url, "pinned": bool(p.pinned), "created_at": p.created_at.isoformat(),
             "author": _author(umap.get(p.user_id)),
-            "likes": int(lc.get(p.id, 0)), "comments": int(cc.get(p.id, 0)),
-            "liked": p.id in mine,
+            "likes": total, "comments": int(cc.get(p.id, 0)),
+            "reactions": rx, "reactions_total": total, "my_reaction": my_rx.get(p.id),
         })
     if sort == "top":
         out.sort(key=lambda x: (x["pinned"], x["likes"], x["created_at"]), reverse=True)
@@ -94,6 +104,25 @@ async def toggle_like(post_id: uuid.UUID, db: AsyncSession = Depends(get_db), us
     await db.commit()
     n = (await db.execute(select(func.count()).select_from(PostLike).where(PostLike.post_id == post_id))).scalar_one()
     return {"liked": liked, "likes": int(n)}
+
+
+@router.post("/posts/{post_id}/react")
+async def react(post_id: uuid.UUID, data: ReactIn, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    rx = (data.reaction or "like").strip().lower()
+    if rx not in REACTIONS:
+        rx = "like"
+    existing = (await db.execute(select(PostLike).where(PostLike.user_id == user.id, PostLike.post_id == post_id))).scalar_one_or_none()
+    if existing:
+        if existing.reaction == rx:
+            await db.delete(existing); mine = None
+        else:
+            existing.reaction = rx; mine = rx
+    else:
+        db.add(PostLike(user_id=user.id, post_id=post_id, reaction=rx)); mine = rx
+    await db.commit()
+    rows = (await db.execute(select(PostLike.reaction, func.count()).where(PostLike.post_id == post_id).group_by(PostLike.reaction))).all()
+    counts = {(r or "like"): int(n) for r, n in rows}
+    return {"my_reaction": mine, "reactions": counts, "reactions_total": sum(counts.values())}
 
 
 @router.get("/posts/{post_id}/comments")
