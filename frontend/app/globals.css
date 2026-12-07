@@ -1334,3 +1334,12 @@ p{line-height:1.6}
 
 .mod-count{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:#f7b125;color:#231a00;font-size:11px;font-weight:800}
 .mod-blocked{font-size:9.5px;font-weight:800;letter-spacing:.03em;text-transform:uppercase;color:#fca5a5;background:rgba(239,68,68,.12);border:1px solid rgba(239,68,68,.3);padding:2px 7px;border-radius:999px;margin-left:6px}
+
+/* ───── Comunidad: post en dos columnas (texto | imagen) + ver perfil ───── */
+.cf-split{display:grid;grid-template-columns:1fr 200px;gap:16px;align-items:start;margin-top:2px}
+.cf-split-txt{min-width:0}
+.cf-split-img{margin-top:0;width:200px;max-width:200px;align-self:start}
+.cf-split-img .cf-img{height:200px;max-height:200px;object-fit:cover}
+.cf-verperfil{display:inline-flex;align-items:center;font-size:11px;font-weight:700;color:var(--cyan);cursor:pointer;padding:1px 7px;border-radius:999px;background:rgba(0,255,255,.08);border:1px solid rgba(0,255,255,.22);line-height:1.4}
+.cf-verperfil:hover{background:rgba(0,255,255,.16)}
+@media(max-width:640px){.cf-split{grid-template-columns:1fr}.cf-split-img{width:100%;max-width:100%}.cf-split-img .cf-img{height:auto;max-height:340px}}

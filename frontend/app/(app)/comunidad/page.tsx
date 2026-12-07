@@ -66,28 +66,41 @@ function Avatar({ a, cls }: { a: Author; cls: string }) {
 }
 
 // ── Popup de perfil (foto + rol + descripción + insignias) ──
-function ProfilePop({ author, children }: { author: Author; children: React.ReactNode }) {
+function ProfilePop({ author, children, mode = "hover" }: { author: Author; children: React.ReactNode; mode?: "hover" | "click" }) {
   const [show, setShow] = useState(false);
   const [prof, setProf] = useState<PubProfile | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const wrapRef = useRef<HTMLSpanElement | null>(null);
   const uid = author.id;
 
-  function enter() {
+  async function fetchProf() {
     if (!uid) return;
-    timer.current = setTimeout(async () => {
-      setShow(true);
-      if (profileCache[uid]) { setProf(profileCache[uid]); return; }
-      try { const d = await api.get<PubProfile>(`/api/users/${uid}/public`); profileCache[uid] = d; setProf(d); } catch { /* noop */ }
-    }, 300);
+    if (profileCache[uid]) { setProf(profileCache[uid]); return; }
+    try { const d = await api.get<PubProfile>(`/api/users/${uid}/public`); profileCache[uid] = d; setProf(d); } catch { /* noop */ }
   }
-  function leave() { if (timer.current) clearTimeout(timer.current); setShow(false); }
+  function enter() {
+    if (mode !== "hover" || !uid) return;
+    timer.current = setTimeout(() => { setShow(true); fetchProf(); }, 300);
+  }
+  function leave() { if (mode !== "hover") return; if (timer.current) clearTimeout(timer.current); setShow(false); }
+  function onClick(e: React.MouseEvent) {
+    if (mode !== "click" || !uid) return;
+    e.preventDefault(); e.stopPropagation();
+    setShow((v) => { const n = !v; if (n) fetchProf(); return n; });
+  }
+  useEffect(() => {
+    if (mode !== "click" || !show) return;
+    const h = (e: MouseEvent) => { if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setShow(false); };
+    window.addEventListener("mousedown", h);
+    return () => window.removeEventListener("mousedown", h);
+  }, [mode, show]);
 
   const badges = prof?.badges || [];
   return (
-    <span className="cf-pwrap" onMouseEnter={enter} onMouseLeave={leave}>
+    <span className="cf-pwrap" ref={wrapRef} onMouseEnter={enter} onMouseLeave={leave} onClick={onClick}>
       {children}
       {show && uid && (
-        <div className="cf-pop" onMouseEnter={() => setShow(true)} onMouseLeave={leave}>
+        <div className="cf-pop" onMouseEnter={() => { if (mode === "hover") setShow(true); }} onMouseLeave={leave} onClick={(e) => e.stopPropagation()}>
           <div className="cf-pop-cover" style={{ background: grad(uid) }} />
           <div className="cf-pop-av" style={prof?.avatar_url ? { backgroundImage: `url(${prof.avatar_url})` } : { background: grad(uid) }}>
             {!prof?.avatar_url && author.name.charAt(0).toUpperCase()}
@@ -168,11 +181,12 @@ function CommentItem({ c, isReply, meId, onReact, onReply, onDelete }: {
   const sum = rxPresent(c.reactions);
   return (
     <div className={`cf-cmt${isReply ? " reply" : ""}`}>
-      <ProfilePop author={c.author}><Avatar a={c.author} cls="cf-ca" /></ProfilePop>
+      <ProfilePop author={c.author} mode="click"><Avatar a={c.author} cls="cf-ca" /></ProfilePop>
       <div className="cf-cb">
         <div className={`cf-bubble${c.pending ? " pend" : ""}`}>
           <div className="cf-cn">
-            <ProfilePop author={c.author}><span className="cf-cn-name">{c.author.name}</span></ProfilePop>
+            <span className="cf-cn-name">{c.author.name}</span>
+            <ProfilePop author={c.author} mode="click"><span className="cf-verperfil">ver perfil</span></ProfilePop>
             {esEquipo(c.author.role) && <span className="cf-role">Equipo</span>}
             {c.pending && <span className="cf-pendtag"><Clock size={10} /> En revisión</span>}
           </div>
@@ -396,13 +410,22 @@ export default function Comunidad() {
             </div>
             <span className="cf-cat">{p.category}</span>
           </div>
-          {p.title && <div className="cf-title">{p.title}</div>}
-          <div className="cf-body">{p.body}</div>
-          {p.image_url && (
-            <button type="button" className="cf-imgbtn" onClick={() => setLightbox(p.image_url!)} aria-label="Ampliar imagen">
-              <img className="cf-img" src={p.image_url} alt="" loading="lazy" />
-              <span className="cf-imgzoom">⤢</span>
-            </button>
+          {p.image_url ? (
+            <div className="cf-split">
+              <div className="cf-split-txt">
+                {p.title && <div className="cf-title">{p.title}</div>}
+                <div className="cf-body">{p.body}</div>
+              </div>
+              <button type="button" className="cf-imgbtn cf-split-img" onClick={() => setLightbox(p.image_url!)} aria-label="Ampliar imagen">
+                <img className="cf-img" src={p.image_url} alt="" loading="lazy" />
+                <span className="cf-imgzoom">⤢</span>
+              </button>
+            </div>
+          ) : (
+            <>
+              {p.title && <div className="cf-title">{p.title}</div>}
+              <div className="cf-body">{p.body}</div>
+            </>
           )}
 
           {(p.reactions_total > 0 || p.comments > 0) && (
