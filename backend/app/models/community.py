@@ -45,5 +45,15 @@ class PostComment(Base, TimestampMixin):
     id: Mapped[uuid.UUID] = uuid_pk()
     post_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("posts.id", ondelete="CASCADE"), index=True, nullable=False)
     user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    parent_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("post_comments.id", ondelete="CASCADE"), index=True, nullable=True)
     body: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(String(20), default="visible", nullable=False)
+
+
+class PostCommentLike(Base, TimestampMixin):
+    __tablename__ = "post_comment_likes"
+    __table_args__ = (UniqueConstraint("user_id", "comment_id", name="uq_post_comment_like"),)
+    id: Mapped[uuid.UUID] = uuid_pk()
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    comment_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("post_comments.id", ondelete="CASCADE"), index=True, nullable=False)
+    reaction: Mapped[str] = mapped_column(String(12), default="like", nullable=False)

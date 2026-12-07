@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.core.deps import get_current_user, require_admin
 from app.models.user import User
-from app.models.community import Post, PostLike, PostComment
+from app.models.community import Post, PostLike, PostComment, PostCommentLike
 from app.services import gamification as gam
 
 router = APIRouter(prefix="/api/community", tags=["community"])
@@ -24,6 +24,7 @@ class PostCreate(BaseModel):
 
 class CommentCreate(BaseModel):
     body: str
+    parent_id: uuid.UUID | None = None
 
 
 class ReactIn(BaseModel):
@@ -128,8 +129,31 @@ async def react(post_id: uuid.UUID, data: ReactIn, db: AsyncSession = Depends(ge
 @router.get("/posts/{post_id}/comments")
 async def list_comments(post_id: uuid.UUID, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
     rows = (await db.execute(select(PostComment).where(PostComment.post_id == post_id, PostComment.status == "visible").order_by(PostComment.created_at))).scalars().all()
-    umap = {u.id: u for u in (await db.execute(select(User).where(User.id.in_([c.user_id for c in rows] or [uuid.uuid4()])))).scalars().all()}
-    return [{"id": str(c.id), "body": c.body, "created_at": c.created_at.isoformat(), "author": _author(umap.get(c.user_id))} for c in rows]
+    if not rows:
+        return []
+    cids = [c.id for c in rows]
+    umap = {u.id: u for u in (await db.execute(select(User).where(User.id.in_([c.user_id for c in rows])))).scalars().all()}
+    rx_rows = (await db.execute(select(PostCommentLike.comment_id, PostCommentLike.reaction, func.count()).where(PostCommentLike.comment_id.in_(cids)).group_by(PostCommentLike.comment_id, PostCommentLike.reaction))).all()
+    rxmap: dict = {}
+    for cid, rx, n in rx_rows:
+        rxmap.setdefault(cid, {})[(rx or "like")] = int(n)
+    my_rx = dict((await db.execute(select(PostCommentLike.comment_id, PostCommentLike.reaction).where(PostCommentLike.user_id == user.id, PostCommentLike.comment_id.in_(cids)))).all())
+
+    def ser(c):
+        rx = rxmap.get(c.id, {})
+        return {"id": str(c.id), "body": c.body, "created_at": c.created_at.isoformat(),
+                "author": _author(umap.get(c.user_id)), "parent_id": (str(c.parent_id) if c.parent_id else None),
+                "reactions": rx, "reactions_total": sum(rx.values()), "my_reaction": my_rx.get(c.id), "replies": []}
+
+    smap = {c.id: ser(c) for c in rows}
+    roots = []
+    for c in rows:
+        node = smap[c.id]
+        if c.parent_id and c.parent_id in smap:
+            smap[c.parent_id]["replies"].append(node)
+        else:
+            roots.append(node)
+    return roots
 
 
 @router.post("/posts/{post_id}/comments")
@@ -140,13 +164,48 @@ async def add_comment(post_id: uuid.UUID, data: CommentCreate, db: AsyncSession 
     post = (await db.execute(select(Post).where(Post.id == post_id))).scalar_one_or_none()
     if not post:
         raise HTTPException(status_code=404, detail="Publicación no encontrada")
-    c = PostComment(post_id=post_id, user_id=user.id, body=body)
+    parent_id = data.parent_id
+    if parent_id:
+        parent = (await db.execute(select(PostComment).where(PostComment.id == parent_id, PostComment.post_id == post_id))).scalar_one_or_none()
+        parent_id = (parent.parent_id or parent.id) if parent else None
+    c = PostComment(post_id=post_id, user_id=user.id, body=body, parent_id=parent_id)
     db.add(c)
     if user.role not in ("admin", "instructor"):
         await gam.activity(db, user.id, gam.XP_COMMENT, "comment")
     await db.commit()
     await db.refresh(c)
     return {"id": str(c.id), "ok": True}
+
+
+@router.post("/comments/{comment_id}/react")
+async def comment_react(comment_id: uuid.UUID, data: ReactIn, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    rx = (data.reaction or "like").strip().lower()
+    if rx not in REACTIONS:
+        rx = "like"
+    existing = (await db.execute(select(PostCommentLike).where(PostCommentLike.user_id == user.id, PostCommentLike.comment_id == comment_id))).scalar_one_or_none()
+    if existing:
+        if existing.reaction == rx:
+            await db.delete(existing); mine = None
+        else:
+            existing.reaction = rx; mine = rx
+    else:
+        db.add(PostCommentLike(user_id=user.id, comment_id=comment_id, reaction=rx)); mine = rx
+    await db.commit()
+    rows = (await db.execute(select(PostCommentLike.reaction, func.count()).where(PostCommentLike.comment_id == comment_id).group_by(PostCommentLike.reaction))).all()
+    counts = {(r or "like"): int(n) for r, n in rows}
+    return {"my_reaction": mine, "reactions": counts, "reactions_total": sum(counts.values())}
+
+
+@router.delete("/comments/{comment_id}")
+async def delete_comment(comment_id: uuid.UUID, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    c = (await db.execute(select(PostComment).where(PostComment.id == comment_id))).scalar_one_or_none()
+    if not c:
+        raise HTTPException(status_code=404, detail="Comentario no encontrado")
+    if c.user_id != user.id and user.role != "admin":
+        raise HTTPException(status_code=403, detail="No puedes borrar este comentario")
+    await db.execute(delete(PostComment).where((PostComment.id == comment_id) | (PostComment.parent_id == comment_id)))
+    await db.commit()
+    return {"ok": True}
 
 
 @router.delete("/posts/{post_id}")

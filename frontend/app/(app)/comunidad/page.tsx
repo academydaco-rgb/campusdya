@@ -11,7 +11,10 @@ type Post = {
   pinned: boolean; created_at: string; author: Author; likes: number; comments: number;
   reactions: Record<string, number>; reactions_total: number; my_reaction: string | null;
 };
-type Cmt = { id: string; body: string; created_at: string; author: Author };
+type Cmt = {
+  id: string; body: string; created_at: string; author: Author; parent_id: string | null;
+  reactions: Record<string, number>; reactions_total: number; my_reaction: string | null; replies: Cmt[];
+};
 type PubProfile = {
   id: string; name: string; avatar_url?: string | null; bio?: string | null;
   whatsapp?: string | null; profile_type?: string | null;
@@ -40,6 +43,10 @@ const RX: Record<string, { e: string; l: string; c: string }> = {
   angry: { e: "😡", l: "Me enoja", c: "#e9710f" },
 };
 const RX_ORDER = ["like", "love", "haha", "wow", "sad", "angry"];
+function rxPresent(reactions: Record<string, number>) {
+  return RX_ORDER.filter((k) => (reactions?.[k] || 0) > 0).sort((a, b) => (reactions[b] || 0) - (reactions[a] || 0));
+}
+function esEquipo(role: string) { return role === "admin" || role === "instructor"; }
 
 const profileCache: Record<string, PubProfile> = {};
 
@@ -52,12 +59,11 @@ function Avatar({ a, cls }: { a: Author; cls: string }) {
 }
 
 // ── Popup de perfil (foto + rol + descripción + insignias) ──
-function ProfilePop({ author, children, side }: { author: Author; children: React.ReactNode; side?: "right" }) {
+function ProfilePop({ author, children }: { author: Author; children: React.ReactNode }) {
   const [show, setShow] = useState(false);
   const [prof, setProf] = useState<PubProfile | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const uid = author.id;
-  const esEquipo = author.role === "admin" || author.role === "instructor";
 
   function enter() {
     if (!uid) return;
@@ -73,13 +79,13 @@ function ProfilePop({ author, children, side }: { author: Author; children: Reac
     <span className="cf-pwrap" onMouseEnter={enter} onMouseLeave={leave}>
       {children}
       {show && uid && (
-        <div className={`cf-pop${side === "right" ? " r" : ""}`} onMouseEnter={() => setShow(true)} onMouseLeave={leave}>
+        <div className="cf-pop" onMouseEnter={() => setShow(true)} onMouseLeave={leave}>
           <div className="cf-pop-top">
             <div className="cf-pop-av" style={prof?.avatar_url ? { backgroundImage: `url(${prof.avatar_url})` } : { background: grad(uid) }}>
               {!prof?.avatar_url && author.name.charAt(0).toUpperCase()}
             </div>
             <div style={{ minWidth: 0 }}>
-              <div className="cf-pop-name">{prof?.name || author.name}{esEquipo && <span className="cf-role">Equipo</span>}</div>
+              <div className="cf-pop-name">{prof?.name || author.name}{esEquipo(author.role) && <span className="cf-role">Equipo</span>}</div>
               {prof?.profile_type && <div className="cf-pop-role">{prof.profile_type}</div>}
             </div>
           </div>
@@ -97,24 +103,72 @@ function ProfilePop({ author, children, side }: { author: Author; children: Reac
   );
 }
 
-// ── Botón de reacción con selector flotante ──
-function ReactBar({ p, onReact }: { p: Post; onReact: (type: string) => void }) {
+// ── Control de reacción: hover (desktop) + mantener presionado (celular) ──
+function ReactionControl({ myReaction, onReact, compact }: { myReaction: string | null; onReact: (type: string) => void; compact?: boolean }) {
   const [show, setShow] = useState(false);
-  const cur = p.my_reaction ? RX[p.my_reaction] : null;
+  const pressT = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const longRef = useRef(false);
+  const cur = myReaction ? RX[myReaction] : null;
+
+  function touchStart() {
+    longRef.current = false;
+    pressT.current = setTimeout(() => { longRef.current = true; setShow(true); }, 420);
+  }
+  function touchEnd() { if (pressT.current) clearTimeout(pressT.current); }
+  function click() {
+    if (longRef.current) { longRef.current = false; return; }
+    onReact(myReaction || "like");
+  }
+
   return (
-    <div className="cf-react" onMouseLeave={() => setShow(false)}>
+    <div className={`cf-react${compact ? " sm" : ""}`} onMouseLeave={() => setShow(false)}>
       {show && (
-        <div className="cf-rxfly">
-          {RX_ORDER.map((k) => (
-            <button key={k} className="cf-rxopt" title={RX[k].l} onClick={() => { onReact(k); setShow(false); }}>{RX[k].e}</button>
-          ))}
-        </div>
+        <>
+          <div className="cf-rxback" onClick={() => setShow(false)} />
+          <div className="cf-rxfly">
+            {RX_ORDER.map((k) => (
+              <button key={k} type="button" className="cf-rxopt" title={RX[k].l} onClick={() => { onReact(k); setShow(false); }}>{RX[k].e}</button>
+            ))}
+          </div>
+        </>
       )}
-      <button className={`cf-act${cur ? " reacted" : ""}`} style={cur ? { color: cur.c } : undefined}
+      <button type="button" className={`cf-act${cur ? " reacted" : ""}`} style={cur ? { color: cur.c } : undefined}
         onMouseEnter={() => setShow(true)}
-        onClick={() => onReact(p.my_reaction || "like")}>
+        onTouchStart={touchStart} onTouchEnd={touchEnd} onTouchMove={touchEnd}
+        onClick={click}>
         <span className="cf-rxicon">{cur ? cur.e : "👍"}</span> {cur ? cur.l : "Me gusta"}
       </button>
+    </div>
+  );
+}
+
+// ── Un comentario (con reacción + responder); isReply = indentado ──
+function CommentItem({ c, isReply, meId, onReact, onReply, onDelete }: {
+  c: Cmt; isReply?: boolean; meId?: string | null;
+  onReact: (cid: string, type: string) => void; onReply: (cid: string) => void; onDelete: (cid: string) => void;
+}) {
+  const sum = rxPresent(c.reactions);
+  return (
+    <div className={`cf-cmt${isReply ? " reply" : ""}`}>
+      <ProfilePop author={c.author}><Avatar a={c.author} cls="cf-ca" /></ProfilePop>
+      <div className="cf-cb">
+        <div className="cf-bubble">
+          <div className="cf-cn">
+            <ProfilePop author={c.author}><span className="cf-cn-name">{c.author.name}</span></ProfilePop>
+            {esEquipo(c.author.role) && <span className="cf-role">Equipo</span>}
+          </div>
+          <div className="cf-ct">{c.body}</div>
+          {c.reactions_total > 0 && (
+            <div className="cf-cbadge">{sum.slice(0, 2).map((k) => <span key={k}>{RX[k].e}</span>)}<b>{c.reactions_total}</b></div>
+          )}
+        </div>
+        <div className="cf-cactions">
+          <ReactionControl myReaction={c.my_reaction} onReact={(t) => onReact(c.id, t)} compact />
+          <button type="button" className="cf-clink" onClick={() => onReply(c.id)}>Responder</button>
+          <span className="cf-ct-time">{ago(c.created_at)}</span>
+          {(meId && c.author.id === meId) && <button type="button" className="cf-clink danger" onClick={() => onDelete(c.id)}>Borrar</button>}
+        </div>
+      </div>
     </div>
   );
 }
@@ -134,6 +188,8 @@ export default function Comunidad() {
   const [openC, setOpenC] = useState<Record<string, boolean>>({});
   const [cmts, setCmts] = useState<Record<string, Cmt[]>>({});
   const [cinput, setCinput] = useState<Record<string, string>>({});
+  const [replyOpen, setReplyOpen] = useState<Record<string, boolean>>({});
+  const [replyText, setReplyText] = useState<Record<string, string>>({});
 
   async function load() {
     const p = cat === "Todo" ? "" : `&category=${encodeURIComponent(cat)}`;
@@ -156,19 +212,31 @@ export default function Comunidad() {
     try { setImg(await uploadImageUser(f)); } catch { /* noop */ }
   }
 
-  async function react(p: Post, type: string) {
+  async function reactPost(p: Post, type: string) {
     try {
       const r = await api.post<{ my_reaction: string | null; reactions: Record<string, number>; reactions_total: number }>(`/api/community/posts/${p.id}/react`, { reaction: type });
       setPosts((ps) => ps.map((x) => x.id === p.id ? { ...x, my_reaction: r.my_reaction, reactions: r.reactions, reactions_total: r.reactions_total, likes: r.reactions_total } : x));
     } catch { /* noop */ }
   }
 
+  function updateCmtTree(list: Cmt[], id: string, patch: Partial<Cmt>): Cmt[] {
+    return list.map((c) => c.id === id ? { ...c, ...patch } : { ...c, replies: updateCmtTree(c.replies || [], id, patch) });
+  }
+  async function reactComment(postId: string, cid: string, type: string) {
+    try {
+      const res = await api.post<{ my_reaction: string | null; reactions: Record<string, number>; reactions_total: number }>(`/api/community/comments/${cid}/react`, { reaction: type });
+      setCmts((s) => ({ ...s, [postId]: updateCmtTree(s[postId] || [], cid, { my_reaction: res.my_reaction, reactions: res.reactions, reactions_total: res.reactions_total }) }));
+    } catch { /* noop */ }
+  }
+
+  async function reloadComments(postId: string) {
+    try { const list = await api.get<Cmt[]>(`/api/community/posts/${postId}/comments`); setCmts((s) => ({ ...s, [postId]: list })); return list; } catch { return null; }
+  }
+
   async function toggleComments(p: Post) {
     const now = !openC[p.id];
     setOpenC((s) => ({ ...s, [p.id]: now }));
-    if (now && !cmts[p.id]) {
-      try { setCmts((s) => ({ ...s, [p.id]: [] })); const list = await api.get<Cmt[]>(`/api/community/posts/${p.id}/comments`); setCmts((s) => ({ ...s, [p.id]: list })); } catch { /* noop */ }
-    }
+    if (now && !cmts[p.id]) { setCmts((s) => ({ ...s, [p.id]: [] })); await reloadComments(p.id); }
   }
 
   async function sendComment(p: Post) {
@@ -176,9 +244,31 @@ export default function Comunidad() {
     try {
       await api.post(`/api/community/posts/${p.id}/comments`, { body: txt });
       setCinput((s) => ({ ...s, [p.id]: "" }));
-      const list = await api.get<Cmt[]>(`/api/community/posts/${p.id}/comments`);
-      setCmts((s) => ({ ...s, [p.id]: list }));
-      setPosts((ps) => ps.map((x) => x.id === p.id ? { ...x, comments: list.length } : x));
+      const list = await reloadComments(p.id);
+      const total = list ? countAll(list) : undefined;
+      if (total !== undefined) setPosts((ps) => ps.map((x) => x.id === p.id ? { ...x, comments: total } : x));
+    } catch { /* noop */ }
+  }
+
+  function countAll(list: Cmt[]): number { return list.reduce((n, c) => n + 1 + countAll(c.replies || []), 0); }
+
+  async function sendReply(postId: string, parentId: string) {
+    const txt = (replyText[parentId] || "").trim(); if (!txt) return;
+    try {
+      await api.post(`/api/community/posts/${postId}/comments`, { body: txt, parent_id: parentId });
+      setReplyText((s) => ({ ...s, [parentId]: "" }));
+      setReplyOpen((s) => ({ ...s, [parentId]: false }));
+      const list = await reloadComments(postId);
+      if (list) setPosts((ps) => ps.map((x) => x.id === postId ? { ...x, comments: countAll(list) } : x));
+    } catch { /* noop */ }
+  }
+
+  async function delComment(postId: string, cid: string) {
+    if (!confirm("¿Borrar este comentario?")) return;
+    try {
+      await api.del(`/api/community/comments/${cid}`);
+      const list = await reloadComments(postId);
+      if (list) setPosts((ps) => ps.map((x) => x.id === postId ? { ...x, comments: countAll(list) } : x));
     } catch { /* noop */ }
   }
 
@@ -188,10 +278,6 @@ export default function Comunidad() {
   }
   async function pin(p: Post) {
     try { const r = await api.post<{ pinned: boolean }>(`/api/community/posts/${p.id}/pin`, {}); setPosts((ps) => ps.map((x) => x.id === p.id ? { ...x, pinned: r.pinned } : x)); await load(); } catch { /* noop */ }
-  }
-
-  function rxPresent(p: Post) {
-    return RX_ORDER.filter((k) => (p.reactions?.[k] || 0) > 0).sort((a, b) => (p.reactions[b] || 0) - (p.reactions[a] || 0));
   }
 
   return (
@@ -247,7 +333,7 @@ export default function Comunidad() {
             <ProfilePop author={p.author}><Avatar a={p.author} cls="cf-av" /></ProfilePop>
             <div className="cf-who">
               <ProfilePop author={p.author}>
-                <span className="cf-name">{p.author.name}{(p.author.role === "admin" || p.author.role === "instructor") && <span className="cf-role">Equipo</span>}</span>
+                <span className="cf-name">{p.author.name}{esEquipo(p.author.role) && <span className="cf-role">Equipo</span>}</span>
               </ProfilePop>
               <div className="cf-meta">{ago(p.created_at)}</div>
             </div>
@@ -261,7 +347,7 @@ export default function Comunidad() {
             <div className="cf-stats">
               {p.reactions_total > 0 ? (
                 <div className="cf-rxsum">
-                  <span className="cf-rxbubbles">{rxPresent(p).slice(0, 3).map((k) => <span key={k} className="cf-rxb">{RX[k].e}</span>)}</span>
+                  <span className="cf-rxbubbles">{rxPresent(p.reactions).slice(0, 3).map((k) => <span key={k} className="cf-rxb">{RX[k].e}</span>)}</span>
                   <span>{p.reactions_total}</span>
                 </div>
               ) : <span />}
@@ -270,7 +356,7 @@ export default function Comunidad() {
           )}
 
           <div className="cf-foot">
-            <ReactBar p={p} onReact={(t) => react(p, t)} />
+            <ReactionControl myReaction={p.my_reaction} onReact={(t) => reactPost(p, t)} />
             <button className="cf-act" onClick={() => toggleComments(p)}><MessageCircle size={17} /> Comentar</button>
             {isAdmin && <button className="cf-act cf-admin" onClick={() => pin(p)} title="Fijar"><Pin size={15} /></button>}
             {(isAdmin || p.author.id === user?.id) && <button className="cf-act cf-admin" onClick={() => del(p)} title="Borrar"><Trash2 size={15} /></button>}
@@ -279,16 +365,22 @@ export default function Comunidad() {
           {openC[p.id] && (
             <div className="cf-cmts">
               {(cmts[p.id] || []).map((c) => (
-                <div key={c.id} className="cf-cmt">
-                  <ProfilePop author={c.author}><Avatar a={c.author} cls="cf-ca" /></ProfilePop>
-                  <div className="cf-cb">
-                    <div className="cf-cn">
-                      <ProfilePop author={c.author}><span className="cf-cn-name">{c.author.name}</span></ProfilePop>
-                      {(c.author.role === "admin" || c.author.role === "instructor") && <span className="cf-role">Equipo</span>}
-                      <span className="cf-ct-time">· {ago(c.created_at)}</span>
+                <div key={c.id} className="cf-cthread">
+                  <CommentItem c={c} meId={user?.id} onReact={(cid, t) => reactComment(p.id, cid, t)} onReply={(cid) => setReplyOpen((s) => ({ ...s, [cid]: !s[cid] }))} onDelete={(cid) => delComment(p.id, cid)} />
+                  {(c.replies || []).map((rp) => (
+                    <div key={rp.id} className="cf-replywrap">
+                      <CommentItem c={rp} isReply meId={user?.id} onReact={(cid, t) => reactComment(p.id, cid, t)} onReply={() => setReplyOpen((s) => ({ ...s, [c.id]: !s[c.id] }))} onDelete={(cid) => delComment(p.id, cid)} />
                     </div>
-                    <div className="cf-ct">{c.body}</div>
-                  </div>
+                  ))}
+                  {replyOpen[c.id] && (
+                    <div className="cf-cbox reply">
+                      {user && <Avatar a={{ id: user.id, name: user.name, avatar_url: user.avatar_url, role: user.role }} cls="cf-ca" />}
+                      <input autoFocus placeholder={`Responder a ${c.author.name}…`} value={replyText[c.id] || ""}
+                        onChange={(e) => setReplyText((s) => ({ ...s, [c.id]: e.target.value }))}
+                        onKeyDown={(e) => { if (e.key === "Enter") sendReply(p.id, c.id); }} />
+                      <button onClick={() => sendReply(p.id, c.id)}><Send size={15} /></button>
+                    </div>
+                  )}
                 </div>
               ))}
               <div className="cf-cbox">
