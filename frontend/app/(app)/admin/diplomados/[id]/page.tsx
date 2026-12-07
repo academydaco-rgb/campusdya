@@ -243,9 +243,9 @@ export default function EditDiploma() {
             </div>
           </>)}
         </div>
-        <div style={{ display: "grid", gap: 10, padding: 16, borderRadius: 14, border: "1px dashed var(--line-2)", background: "rgba(139,92,246,.06)" }}>
+        <div style={{ display: "grid", gap: 10, padding: 16, borderRadius: 14, border: "1px dashed var(--line-2)", background: "rgba(79,124,255,.06)" }}>
           <div style={{ fontWeight: 800, color: "#fff", fontSize: 14 }}>Botones bajo la presentación (máx 4)</div>
-          <div className="muted" style={{ fontSize: 12.5, marginTop: -2 }}>Aparecen debajo del video de presentación. Nombre + enlace. Se muestran en color morado.</div>
+          <div className="muted" style={{ fontSize: 12.5, marginTop: -2 }}>Aparecen debajo del video de presentación. Nombre + enlace. Se ven en azul estrellado (como los números de los módulos).</div>
           {(dip.buttons || []).map((b, i) => (
             <div key={i} style={{ display: "grid", gap: 8, gridTemplateColumns: "1fr 1.4fr auto", alignItems: "center" }}>
               <input className="input" value={b.label || ""} placeholder="Nombre del botón" onChange={(e) => { const arr = [...(dip.buttons || [])]; arr[i] = { ...arr[i], label: e.target.value }; setDip({ ...dip, buttons: arr }); }} />
