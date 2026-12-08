@@ -75,8 +75,8 @@ function ProfilePop({ author, children, mode = "hover" }: { author: Author; chil
 
   async function fetchProf() {
     if (!uid) return;
-    if (profileCache[uid]) { setProf(profileCache[uid]); return; }
-    try { const d = await api.get<PubProfile>(`/api/users/${uid}/public`); profileCache[uid] = d; setProf(d); } catch { /* noop */ }
+    if (profileCache[uid]) setProf(profileCache[uid]); // muestra algo al instante…
+    try { const d = await api.get<PubProfile>(`/api/users/${uid}/public?t=${Date.now()}`); profileCache[uid] = d; setProf(d); } catch { /* noop */ } // …y refresca con lo actual
   }
   function enter() {
     if (mode !== "hover" || !uid) return;
