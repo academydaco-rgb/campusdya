@@ -365,7 +365,26 @@ async def public_user_profile(user_id: uuid.UUID, db: AsyncSession = Depends(get
         badges.append({"id": str(b.id), "name": b.name, "icon": b.icon,
                        "image_url": (dip.badge_image_url if dip else None),
                        "diploma_title": (dip.title if dip else None)})
-    return {"id": str(u.id), "name": u.name, "avatar_url": u.avatar_url, "bio": u.bio, "whatsapp": u.whatsapp, "profile_type": u.profile_type, "badges": badges}
+    role = u.role
+    avatar_url = u.avatar_url
+    bio = u.bio
+    whatsapp = u.whatsapp
+    teaches: list = []
+    if role in ("instructor", "admin"):
+        tname = (u.name or "").strip().lower()
+        teachers = (await db.execute(select(Teacher))).scalars().all()
+        match = next((t for t in teachers if (t.name or "").strip().lower() == tname), None)
+        if match:
+            avatar_url = match.photo_url or avatar_url
+            bio = match.bio or bio
+            whatsapp = match.whatsapp or whatsapp
+            for d in dmap.values():
+                if d.teacher_id == match.id or d.teacher2_id == match.id:
+                    teaches.append({"id": str(d.id), "title": d.title,
+                                    "image_url": (d.badge_image_url or d.hero_image_url)})
+    return {"id": str(u.id), "name": u.name, "avatar_url": avatar_url, "bio": bio,
+            "whatsapp": whatsapp, "profile_type": u.profile_type, "role": role,
+            "badges": badges, "teaches": teaches}
 
 
 @router.post("/me/ping")

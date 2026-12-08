@@ -19,8 +19,9 @@ type Cmt = {
 };
 type PubProfile = {
   id: string; name: string; avatar_url?: string | null; bio?: string | null;
-  whatsapp?: string | null; profile_type?: string | null;
+  whatsapp?: string | null; profile_type?: string | null; role?: string;
   badges?: { id: string; name: string; icon?: string | null; image_url?: string | null; diploma_title?: string | null }[];
+  teaches?: { id: string; title: string; image_url?: string | null }[];
 };
 
 const CATS = ["General", "Mis ventas", "Preguntas", "Recursos", "Preséntate"];
@@ -109,15 +110,31 @@ function ProfilePop({ author, children, mode = "hover" }: { author: Author; chil
       </div>
       {rolLabel(prof?.profile_type) && <div className="cf-pop-role">{rolLabel(prof?.profile_type)}</div>}
       <div className={`cf-pop-bio${prof?.bio ? "" : " muted"}`}>{prof?.bio || "Este usuario aún no tiene descripción."}</div>
-      {badges.length > 0 && (
-        <>
-          <div className="cf-pop-sep">Logros</div>
-          <div className="cf-pop-badges">
-            {badges.slice(0, 8).map((b) => b.image_url
-              ? <img key={b.id} src={b.image_url} title={b.diploma_title || b.name} alt="" />
-              : <span key={b.id} className="cf-pop-badge" title={b.name}>{b.icon || "★"}</span>)}
-          </div>
-        </>
+      {esEquipo(prof?.role || author.role) ? (
+        (prof?.teaches && prof.teaches.length > 0) ? (
+          <>
+            <div className="cf-pop-sep">Diplomados que dicta</div>
+            <div className="cf-pop-teaches">
+              {prof.teaches.map((d) => (
+                <span key={d.id} className="cf-pop-teach">
+                  {d.image_url && <img src={d.image_url} alt="" />}
+                  <span>{d.title}</span>
+                </span>
+              ))}
+            </div>
+          </>
+        ) : null
+      ) : (
+        badges.length > 0 && (
+          <>
+            <div className="cf-pop-sep">Logros</div>
+            <div className="cf-pop-badges">
+              {badges.slice(0, 8).map((b) => b.image_url
+                ? <img key={b.id} src={b.image_url} title={b.diploma_title || b.name} alt="" />
+                : <span key={b.id} className="cf-pop-badge" title={b.name}>{b.icon || "★"}</span>)}
+            </div>
+          </>
+        )
       )}
       {prof?.whatsapp && (
         <a className="cf-pop-wa" href={`https://wa.me/${prof.whatsapp.replace(/[^0-9]/g, "")}`} target="_blank" rel="noreferrer">
