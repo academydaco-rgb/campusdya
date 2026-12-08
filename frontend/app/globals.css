@@ -1275,23 +1275,22 @@ p{line-height:1.6}
 
 /* popup de perfil */
 .cf-pwrap{position:relative;display:inline-flex;vertical-align:middle}
-.cf-pop{position:absolute;top:calc(100% + 10px);left:0;z-index:60;width:300px;max-width:88vw;border-radius:18px;overflow:hidden;
-  background:linear-gradient(180deg,#1c1733,#131021);border:1px solid var(--line-2);
+.cf-pop{position:absolute;top:calc(100% + 10px);left:0;z-index:60;width:300px;max-width:88vw;border-radius:18px;padding:24px 20px 20px;text-align:center;
+  background:linear-gradient(180deg,#1d1836,#121020);border:1px solid var(--line-2);
   box-shadow:0 28px 70px -18px rgba(0,0,0,.92);animation:cfPop .15s ease;cursor:default}
 .cf-pop.r{left:auto;right:0}
-.cf-pop-cover{height:56px;width:100%;position:relative;opacity:.9}
-.cf-pop-cover::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,0),rgba(19,16,33,.9))}
-.cf-pop-av{position:absolute;top:24px;left:18px;z-index:2;width:64px;height:64px;border-radius:50%;background-size:cover;background-position:center;display:grid;place-items:center;font-weight:800;font-size:24px;color:#fff;border:3px solid #16122a;box-shadow:0 6px 18px -4px rgba(0,0,0,.75)}
-.cf-pop-body{padding:44px 18px 18px}
-.cf-pop-name{font-weight:800;font-size:16.5px;color:#fff;display:flex;align-items:center;gap:7px;line-height:1.2}
-.cf-pop-role{font-size:12px;color:var(--cyan);font-weight:700;text-transform:capitalize;margin-top:3px;letter-spacing:.02em}
-.cf-pop-bio{font-size:13px;color:#c9cbd2;line-height:1.55;white-space:pre-wrap;margin-top:10px}
+.cf-pop-x{position:absolute;top:11px;right:11px;width:28px;height:28px;display:grid;place-items:center;border-radius:9px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);color:#9aa0b0;cursor:pointer;transition:background .15s,color .15s}
+.cf-pop-x:hover{background:rgba(255,255,255,.12);color:#fff}
+.cf-pop-av{width:94px;height:94px;border-radius:50%;margin:2px auto 14px;background-size:cover;background-position:center;display:grid;place-items:center;font-weight:800;font-size:36px;color:#fff;border:3px solid rgba(0,255,255,.38);box-shadow:0 10px 26px -8px rgba(0,0,0,.8),0 0 0 7px rgba(0,255,255,.05)}
+.cf-pop-name{font-weight:800;font-size:18px;color:#fff;display:flex;align-items:center;justify-content:center;gap:8px;line-height:1.25;flex-wrap:wrap}
+.cf-pop-role{font-size:12px;color:var(--cyan);font-weight:700;text-transform:capitalize;margin-top:5px;letter-spacing:.03em}
+.cf-pop-bio{font-size:13px;color:#c3c7d2;line-height:1.55;white-space:pre-wrap;margin-top:12px}
 .cf-pop-bio.muted{color:var(--muted);font-style:italic}
-.cf-pop-sep{font-size:9.5px;font-weight:800;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);margin-top:14px;padding-top:12px;border-top:1px solid rgba(255,255,255,.07)}
-.cf-pop-badges{display:flex;gap:8px;margin-top:9px;flex-wrap:wrap;align-items:center}
-.cf-pop-badges img{width:34px;height:34px;object-fit:contain;filter:drop-shadow(0 3px 8px rgba(0,0,0,.5))}
-.cf-pop-badge{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;font-size:16px;background:rgba(0,255,255,.1);border:1px solid rgba(0,255,255,.3)}
-.cf-pop-wa{display:inline-flex;align-items:center;gap:6px;margin-top:14px;padding:7px 14px;border-radius:10px;font-size:12.5px;font-weight:800;color:#06240f;background:linear-gradient(135deg,#25d366,#1aa74f);text-decoration:none;box-shadow:0 6px 16px -6px rgba(37,211,102,.7)}
+.cf-pop-sep{font-size:9.5px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin-top:16px;padding-top:14px;border-top:1px solid rgba(255,255,255,.08)}
+.cf-pop-badges{display:flex;gap:9px;margin-top:11px;flex-wrap:wrap;align-items:center;justify-content:center}
+.cf-pop-badges img{width:38px;height:38px;object-fit:contain;filter:drop-shadow(0 3px 8px rgba(0,0,0,.5))}
+.cf-pop-badge{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-size:17px;background:rgba(0,255,255,.1);border:1px solid rgba(0,255,255,.3)}
+.cf-pop-wa{display:flex;align-items:center;justify-content:center;gap:7px;margin-top:16px;padding:10px 14px;border-radius:11px;font-size:13px;font-weight:800;color:#052b12;background:linear-gradient(135deg,#25d366,#1aa74f);text-decoration:none;box-shadow:0 8px 18px -6px rgba(37,211,102,.55)}
 .cf-pop-wa:hover{filter:brightness(1.06)}
 .cf-name{cursor:pointer}
 .cf-name:hover,.cf-cn-name:hover{text-decoration:underline}
